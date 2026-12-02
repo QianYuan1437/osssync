@@ -3,12 +3,13 @@
 ; 下载地址: https://jrsoftware.org/isdl.php
 
 #define AppName "OSS Sync"
-#define AppVersion "1.0.10"
 #define AppPublisher "Ronald Joe"
 #define AppURL "https://github.com/QianYuan1437/osssync"
 #define AppExeName "osssync.exe"
 ; Flutter release 构建输出目录（相对于本脚本所在目录的上级）
 #define BuildDir "..\build\windows\x64\runner\Release"
+
+#define AppVersion GetVersionNumbersString(AddBackslash(SourcePath) + BuildDir + "\" + AppExeName)
 
 [Setup]
 AppId={{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
@@ -35,7 +36,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 
 [Languages]
-Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
@@ -43,11 +44,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Name: "startupicon"; Description: "开机自动启动"; GroupDescription: "启动选项:"; Flags: unchecked
 
 [Files]
-; 主程序及所有 DLL
-Source: "{#BuildDir}\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#BuildDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
-; Flutter 数据目录
-Source: "{#BuildDir}\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
@@ -60,16 +57,3 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "立即启动 {#AppName}"; Flags: nowait postinstall skipifsilent
-
-[UninstallRun]
-Filename: "taskkill"; Parameters: "/f /im {#AppExeName}"; Flags: runhidden
-
-[Code]
-// 安装前检查是否有正在运行的实例
-function InitializeSetup(): Boolean;
-var
-  ResultCode: Integer;
-begin
-  Exec('taskkill', '/f /im {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Result := True;
-end;

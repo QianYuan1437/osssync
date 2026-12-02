@@ -1,106 +1,68 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import 'providers/theme_provider.dart';
 import 'widgets/main_shell.dart';
 
 class OssSyncApp extends StatelessWidget {
-  const OssSyncApp({super.key});
+  const OssSyncApp({super.key, this.home = const MainShell()});
+  final Widget home;
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<ThemeProvider>(
-      builder: (context, themeProvider, _) {
-        return MaterialApp(
-          title: 'OSS Sync',
-          debugShowCheckedModeBanner: false,
-          themeMode: themeProvider.themeMode,
-          theme: _buildLightTheme(),
-          darkTheme: _buildDarkTheme(),
-          home: const MainShell(),
-        );
-      },
+    return MaterialApp(
+      title: 'OSS Sync',
+      debugShowCheckedModeBanner: false,
+      themeMode: context.watch<ThemeProvider>().themeMode,
+      theme: _theme(Brightness.light),
+      darkTheme: _theme(Brightness.dark),
+      home: home,
     );
   }
 
-  ThemeData _buildLightTheme() {
-    const seed = Color(0xFF1677FF);
+  ThemeData _theme(Brightness brightness) {
+    final colors = ColorScheme.fromSeed(
+        seedColor: const Color(0xffa47c16), brightness: brightness);
+    final dark = brightness == Brightness.dark;
+    final surface = dark ? const Color(0xff232228) : Colors.white;
+    final outline = colors.outlineVariant.withValues(alpha: .55);
+    final radius = BorderRadius.circular(14);
+    final controls = RoundedRectangleBorder(borderRadius: radius);
+    final card = RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: outline));
     return ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: seed,
-        brightness: Brightness.light,
-      ),
-      fontFamily: 'Microsoft YaHei',
-      cardTheme: CardThemeData(
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: Colors.grey.shade200),
-        ),
-      ),
+      colorScheme: colors,
+      visualDensity: VisualDensity.compact,
+      fontFamilyFallback: const [
+        'Microsoft YaHei UI',
+        'PingFang SC',
+        'Noto Sans CJK SC'
+      ],
+      scaffoldBackgroundColor:
+          dark ? const Color(0xff17171c) : const Color(0xfff8f7f5),
+      dividerTheme: DividerThemeData(color: outline),
+      navigationRailTheme: NavigationRailThemeData(
+          backgroundColor: Colors.transparent,
+          indicatorColor: colors.primaryContainer),
+      cardTheme: CardThemeData(color: surface, elevation: 0, shape: card),
       inputDecorationTheme: InputDecorationTheme(
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        filled: true,
+        fillColor: colors.surfaceContainerHighest.withValues(alpha: .55),
+        border: OutlineInputBorder(
+            borderRadius: radius, borderSide: BorderSide.none),
+        focusedBorder: OutlineInputBorder(
+            borderRadius: radius,
+            borderSide: BorderSide(color: colors.primary, width: 1.5)),
       ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        ),
-      ),
-      dropdownMenuTheme: const DropdownMenuThemeData(
-        menuStyle: MenuStyle(
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(
-              borderRadius: BorderRadius.all(Radius.circular(8)),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  ThemeData _buildDarkTheme() {
-    const seed = Color(0xFF1677FF);
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: seed,
-        brightness: Brightness.dark,
-      ),
-      fontFamily: 'Microsoft YaHei',
-      scaffoldBackgroundColor: const Color(0xFF141414),
-      cardTheme: const CardThemeData(
-        elevation: 0,
-        color: Color(0xFF1F1F1F),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(12)),
-          side: BorderSide(color: Color(0xFF2D2D2D)),
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        ),
-      ),
-      dropdownMenuTheme: const DropdownMenuThemeData(
-        menuStyle: MenuStyle(
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(
-              borderRadius: BorderRadius.all(Radius.circular(8)),
-            ),
-          ),
-        ),
-      ),
+      filledButtonTheme:
+          FilledButtonThemeData(style: FilledButton.styleFrom(shape: controls)),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(shape: controls)),
+      textButtonTheme:
+          TextButtonThemeData(style: TextButton.styleFrom(shape: controls)),
+      dialogTheme: DialogThemeData(backgroundColor: surface, shape: card),
+      popupMenuTheme: PopupMenuThemeData(color: surface, shape: controls),
     );
   }
 }

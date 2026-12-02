@@ -84,6 +84,7 @@ class SyncTask {
     DateTime? lastSyncAt,
     SyncStatus? status,
     String? lastError,
+    bool clearLastError = false,
     DateTime? createdAt,
   }) {
     return SyncTask(
@@ -98,7 +99,7 @@ class SyncTask {
       isEnabled: isEnabled ?? this.isEnabled,
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,
       status: status ?? this.status,
-      lastError: lastError ?? this.lastError,
+      lastError: clearLastError ? null : lastError ?? this.lastError,
       createdAt: createdAt ?? this.createdAt,
     );
   }

@@ -3,26 +3,22 @@ import '../services/storage_service.dart';
 
 class ThemeProvider extends ChangeNotifier {
   final StorageService _storage;
-  ThemeMode _themeMode = ThemeMode.dark;
+  ThemeMode _themeMode = ThemeMode.system;
 
   ThemeProvider(this._storage);
 
   ThemeMode get themeMode => _themeMode;
-  bool get isDark => _themeMode == ThemeMode.dark;
 
   Future<void> init() async {
     final saved = await _storage.getThemeMode();
-    _themeMode = saved == 'light' ? ThemeMode.light : ThemeMode.dark;
+    _themeMode = ThemeMode.values
+        .byName(saved == 'light' || saved == 'dark' ? saved : 'system');
     notifyListeners();
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
     _themeMode = mode;
-    await _storage.saveThemeMode(mode == ThemeMode.light ? 'light' : 'dark');
+    await _storage.saveThemeMode(mode.name);
     notifyListeners();
-  }
-
-  Future<void> toggle() async {
-    await setThemeMode(isDark ? ThemeMode.light : ThemeMode.dark);
   }
 }

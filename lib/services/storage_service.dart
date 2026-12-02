@@ -38,7 +38,7 @@ class StorageService {
   // ─── 主题 ───────────────────────────────────────────────────────────────────
 
   Future<String> getThemeMode() async {
-    return prefs.getString(_themeModeKey) ?? 'dark';
+    return prefs.getString(_themeModeKey) ?? 'system';
   }
 
   Future<void> saveThemeMode(String mode) async {

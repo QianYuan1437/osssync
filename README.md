@@ -11,19 +11,19 @@
 - **增量同步** — 基于 ETag/MD5 对比，只同步变更文件，节省流量
 - **系统托盘** — 最小化到系统托盘，后台持续运行
 - **同步日志** — 完整记录每次同步的文件数量、耗时和错误信息
-- **深色/浅色主题** — 支持主题切换，偏好持久化保存
+- **深色/浅色主题** — 支持浅金色系的浅色、深色和跟随系统模式，沿用 PaperPlay 的侧栏和圆角卡片
 
 ## 快速开始
 
 ### 环境要求
 
-- Flutter SDK >= 3.10.0
+- Flutter SDK 3.44.0（与构建流水线一致）
 - Windows 10/11 (x64)
 
 ### 安装依赖
 
 ```bash
-flutter pub get
+flutter pub get --enforce-lockfile
 ```
 
 ### 运行
@@ -38,14 +38,18 @@ flutter run -d windows
 flutter build windows --release
 ```
 
-构建产物位于 `build/windows/x64/runner/Release/`。
+推送到 `main` 或手动运行 **Windows build** 后，Actions 会按锁文件安装依赖、静态检查、运行回归测试，并提供 Windows x64 便携版 ZIP 和中英文安装程序。安装程序版本直接读取编译后的 EXE。简体中文安装语言文件来自 [Inno Setup 6.7.4](https://github.com/jrsoftware/issrc/blob/is-6_7_4/Files/Languages/Unofficial/ChineseSimplified.isl)。
+
+双向同步先比对内容，内容不同时按修改时间选择传输方向。两端时间精确到同一秒且无法确认内容一致时，记录冲突并保留两端文件。文件下载完成后才替换目标文件。
+
+本地构建产物位于 `build/windows/x64/runner/Release/`。
 
 ## 项目结构
 
 ```
 lib/
 ├── main.dart              # 入口，初始化窗口/托盘/Provider
-├── app.dart               # 路由配置（go_router）
+├── app.dart               # 应用主题与桌面入口
 ├── models/                # 数据模型
 │   ├── account_model.dart # 阿里云账户
 │   ├── bucket_config.dart # OSS 存储桶配置

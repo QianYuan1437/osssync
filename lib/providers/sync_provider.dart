@@ -10,14 +10,13 @@ import '../services/scheduler_service.dart';
 
 class SyncProvider extends ChangeNotifier {
   final StorageService _storage;
-  final SyncEngine _engine = SyncEngine();
   final SchedulerService _scheduler = SchedulerService();
   final _uuid = const Uuid();
 
   List<SyncTask> _tasks = [];
   List<SyncLog> _logs = [];
   // 当前正在同步的任务 ID 集合
-  final Set<String> _syncingTaskIds = {};
+  final Map<String, SyncEngine> _running = {};
   // 实时进度消息
   final Map<String, String> _progressMessages = {};
   // 编辑草稿：key 为 taskId（新建用 '__new__'），value 为草稿数据 Map
@@ -29,16 +28,21 @@ class SyncProvider extends ChangeNotifier {
 
   List<SyncTask> get tasks => List.unmodifiable(_tasks);
   List<SyncLog> get logs => List.unmodifiable(_logs);
-  bool isSyncing(String taskId) => _syncingTaskIds.contains(taskId);
+  bool isSyncing(String taskId) => _running.containsKey(taskId);
   String? getProgress(String taskId) => _progressMessages[taskId];
-  bool get hasAnySyncing => _syncingTaskIds.isNotEmpty;
+  bool get hasAnySyncing => _running.isNotEmpty;
 
   // 外部注入账户和存储桶查找函数
   AccountModel? Function(String)? getAccount;
   BucketConfig? Function(String)? getBucketConfig;
 
   Future<void> init() async {
-    _tasks = await _storage.loadSyncTasks();
+    _tasks = [
+      for (final task in await _storage.loadSyncTasks())
+        task.status == SyncStatus.syncing
+            ? task.copyWith(status: SyncStatus.idle)
+            : task,
+    ];
     _logs = await _storage.loadSyncLogs();
     _scheduler.reloadAll(_tasks);
     notifyListeners();
@@ -64,6 +68,8 @@ class SyncProvider extends ChangeNotifier {
   }
 
   Future<void> deleteTask(String taskId) async {
+    _running.remove(taskId)?.cancel();
+    _progressMessages.remove(taskId);
     _tasks.removeWhere((t) => t.id == taskId);
     await _storage.saveSyncTasks(_tasks);
     _scheduler.cancelTask(taskId);
@@ -137,7 +143,7 @@ class SyncProvider extends ChangeNotifier {
   // ─── 同步执行 ─────────────────────────────────────────────────────────────────
 
   Future<void> runSync(String taskId) async {
-    if (_syncingTaskIds.contains(taskId)) return;
+    if (_running.containsKey(taskId)) return;
 
     final taskIdx = _tasks.indexWhere((t) => t.id == taskId);
     if (taskIdx < 0) return;
@@ -146,72 +152,67 @@ class SyncProvider extends ChangeNotifier {
     final account = getAccount?.call(task.accountId);
     final bucket = getBucketConfig?.call(task.bucketConfigId);
 
-    if (account == null || bucket == null) {
-      await _addErrorLog(task, '账户或存储桶配置不存在');
-      return;
-    }
-
-    _syncingTaskIds.add(taskId);
+    final engine = SyncEngine();
+    _running[taskId] = engine;
     _tasks[taskIdx] = task.copyWith(status: SyncStatus.syncing);
     notifyListeners();
 
     try {
-      final log = await _engine.runSync(
-        task: task,
-        account: account,
-        bucket: bucket,
-        onProgress: (msg) {
-          _progressMessages[taskId] = msg;
-          notifyListeners();
-        },
-      );
-
-      await _storage.appendSyncLog(log);
-      _logs.insert(0, log);
-
-      final newStatus =
-          log.level == LogLevel.error ? SyncStatus.error : SyncStatus.success;
-      _tasks[taskIdx] = task.copyWith(
-        status: newStatus,
+      late SyncLog log;
+      try {
+        if (account == null || bucket == null) {
+          throw StateError('账户或存储桶配置不存在');
+        }
+        log = await engine.runSync(
+          task: task,
+          account: account,
+          bucket: bucket,
+          onProgress: (msg) {
+            if (_running[taskId] != engine) return;
+            _progressMessages[taskId] = msg;
+            notifyListeners();
+          },
+        );
+      } catch (e) {
+        log = SyncLog(
+            id: _uuid.v4(),
+            taskId: taskId,
+            taskName: task.name,
+            timestamp: DateTime.now(),
+            level: LogLevel.error,
+            message: '同步失败: $e');
+      }
+      if (_running[taskId] != engine) return;
+      final idx = _tasks.indexWhere((t) => t.id == taskId);
+      if (idx < 0) return;
+      final failed = log.level == LogLevel.error;
+      _tasks[idx] = _tasks[idx].copyWith(
+        status: failed ? SyncStatus.error : SyncStatus.success,
         lastSyncAt: log.timestamp,
-        lastError: log.level == LogLevel.error ? log.message : null,
+        lastError: failed ? log.message : null,
+        clearLastError: !failed,
       );
-      await _storage.saveSyncTasks(_tasks);
-    } catch (e) {
-      _tasks[taskIdx] = task.copyWith(
-        status: SyncStatus.error,
-        lastError: e.toString(),
-      );
-      await _addErrorLog(task, '同步异常: $e');
+      _logs.insert(0, log);
+      await Future.wait(
+          [_storage.saveSyncTasks(_tasks), _storage.appendSyncLog(log)]);
     } finally {
-      _syncingTaskIds.remove(taskId);
-      _progressMessages.remove(taskId);
-      notifyListeners();
+      if (_running[taskId] == engine) {
+        _running.remove(taskId);
+        _progressMessages.remove(taskId);
+        notifyListeners();
+      }
     }
   }
 
   Future<void> runAllEnabledTasks() async {
-    for (final task in _tasks.where((t) => t.isEnabled)) {
-      await runSync(task.id);
+    final ids = _tasks.where((t) => t.isEnabled).map((t) => t.id).toList();
+    for (final id in ids) {
+      if (getTaskById(id)?.isEnabled == true) await runSync(id);
     }
   }
 
   void _onSchedulerTrigger(String taskId) {
     runSync(taskId);
-  }
-
-  Future<void> _addErrorLog(SyncTask task, String message) async {
-    final log = SyncLog(
-      id: _uuid.v4(),
-      taskId: task.id,
-      taskName: task.name,
-      timestamp: DateTime.now(),
-      level: LogLevel.error,
-      message: message,
-    );
-    _logs.insert(0, log);
-    await _storage.appendSyncLog(log);
-    notifyListeners();
   }
 
   // ─── 日志操作 ─────────────────────────────────────────────────────────────────
@@ -228,7 +229,10 @@ class SyncProvider extends ChangeNotifier {
 
   @override
   void dispose() {
-    _engine.cancel(); // 取消正在进行的同步任务
+    for (final engine in _running.values) {
+      engine.cancel();
+    }
+    _running.clear();
     _scheduler.dispose();
     super.dispose();
   }

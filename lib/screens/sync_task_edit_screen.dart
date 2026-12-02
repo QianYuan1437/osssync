@@ -376,7 +376,10 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
                       title: context.read<LocaleProvider>().t('同步设置', 'Sync Settings'),
                       children: [
                         // 同步方向
-                        Column(
+                        RadioGroup<SyncDirection>(
+                          groupValue: _syncDirection,
+                          onChanged: (v) { if (v != null) setState(() => _syncDirection = v); },
+                          child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(context.read<LocaleProvider>().t('同步方向', 'Sync Direction'),
@@ -393,9 +396,6 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
                                       children: [
                                         Radio<SyncDirection>(
                                           value: dir,
-                                          groupValue: _syncDirection,
-                                          onChanged: (v) => setState(
-                                              () => _syncDirection = v!),
                                         ),
                                         Expanded(
                                           child: Column(
@@ -422,7 +422,7 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
                                   ),
                                 )),
                           ],
-                        ),
+                        )),
                         const Divider(height: 24),
                         // 同步间隔
                         DropdownButtonFormField<int>(

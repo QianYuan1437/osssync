@@ -84,6 +84,7 @@ class _RemoteBrowserScreenState extends State<RemoteBrowserScreen> {
       final prefix = _prefixStack.isEmpty ? '' : _prefixStack.last;
       _currentPrefix = prefix;
       final objects = await _ossService!.listObjects(prefix);
+      if (!mounted) return;
       
       // 使用单个 setState 更新所有状态
       setState(() {
@@ -92,6 +93,7 @@ class _RemoteBrowserScreenState extends State<RemoteBrowserScreen> {
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.toString();
         _isLoading = false;
@@ -331,6 +333,7 @@ class _RemoteBrowserScreenState extends State<RemoteBrowserScreen> {
       ),
     );
 
+    if (!mounted) return;
     if (result == true && _ossService != null) {
       final localPath = pathController.text.trim();
       final objectKey = objectKeyController.text.trim();
@@ -345,12 +348,14 @@ class _RemoteBrowserScreenState extends State<RemoteBrowserScreen> {
       setState(() => _isLoading = true);
       try {
         await _ossService!.uploadFile(localPath, fullObjectKey);
+        if (!mounted) return;
         _showMessage(context.read<LocaleProvider>().t('上传成功', 'Upload successful'));
-        _loadObjects();
+        await _loadObjects();
       } catch (e) {
+        if (!mounted) return;
         _showMessage('${context.read<LocaleProvider>().t('上传失败', 'Upload failed')}: $e');
       } finally {
-        setState(() => _isLoading = false);
+        if (mounted) setState(() => _isLoading = false);
       }
     }
   }
@@ -394,6 +399,7 @@ class _RemoteBrowserScreenState extends State<RemoteBrowserScreen> {
       ),
     );
 
+    if (!mounted) return;
     if (result == true && _ossService != null) {
       final savePath = pathController.text.trim();
       if (savePath.isEmpty) return;
@@ -401,11 +407,13 @@ class _RemoteBrowserScreenState extends State<RemoteBrowserScreen> {
       setState(() => _isLoading = true);
       try {
         await _ossService!.downloadFile(obj.key, savePath);
+        if (!mounted) return;
         _showMessage(context.read<LocaleProvider>().t('下载成功', 'Download successful'));
       } catch (e) {
+        if (!mounted) return;
         _showMessage('${context.read<LocaleProvider>().t('下载失败', 'Download failed')}: $e');
       } finally {
-        setState(() => _isLoading = false);
+        if (mounted) setState(() => _isLoading = false);
       }
     }
   }

@@ -1,0 +1,42 @@
+name: Windows build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.0'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub
+      - run: flutter build windows --release --no-pub
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer/osssync_setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Upload portable application
+        uses: actions/upload-artifact@v4
+        with:
+          name: OSS-Sync-Windows-x64
+          path: build/windows/x64/runner/Release/
+          if-no-files-found: error
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: OSS-Sync-Windows-Setup
+          path: installer/output/*.exe
+          if-no-files-found: error

@@ -10,223 +10,141 @@ import '../services/storage_service.dart';
 import '../utils/app_navigator.dart';
 import '../widgets/common_widgets.dart';
 
-class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key, required this.onManage});
+  final VoidCallback onManage;
 
-  @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
-    final syncProvider = context.watch<SyncProvider>();
-    final accountProvider = context.watch<AccountProvider>();
-    final tasks = syncProvider.tasks;
-    final theme = Theme.of(context);
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          return SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: IntrinsicHeight(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 顶部标题栏
-                    PageHeader(
-                      title: context.watch<LocaleProvider>().t('控制台', 'Dashboard'),
-                      actions: [
-                        FilledButton.icon(
-                          onPressed: syncProvider.hasAnySyncing
-                              ? null
-                              : () => syncProvider.runAllEnabledTasks(),
-                          icon: syncProvider.hasAnySyncing
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.sync, size: 18),
-                          label: Text(context.watch<LocaleProvider>().t(
-                            syncProvider.hasAnySyncing ? '同步中...' : '立即同步全部',
-                            syncProvider.hasAnySyncing ? 'Syncing...' : 'Sync All',
-                          )),
-                        ),
-                      ],
-                    ),
-                    // 统计卡片
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-                      child: Row(
-                        children: [
-                          _StatCard(
-                            icon: Icons.manage_accounts,
-                            label: context.watch<LocaleProvider>().t('账户数', 'Accounts'),
-                            value: '${accountProvider.accounts.length}',
-                            color: theme.colorScheme.primary,
-                          ),
-                          const SizedBox(width: 12),
-                          _StatCard(
-                            icon: Icons.sync,
-                            label: context.watch<LocaleProvider>().t('同步任务', 'Tasks'),
-                            value: '${tasks.length}',
-                            color: Colors.green,
-                          ),
-                          const SizedBox(width: 12),
-                          _StatCard(
-                            icon: Icons.check_circle,
-                            label: context.watch<LocaleProvider>().t('已启用', 'Enabled'),
-                            value: '${tasks.where((t) => t.isEnabled).length}',
-                            color: Colors.teal,
-                          ),
-                          const SizedBox(width: 12),
-                          _StatCard(
-                            icon: Icons.error_outline,
-                            label: context.watch<LocaleProvider>().t('错误任务', 'Errors'),
-                            value:
-                                '${tasks.where((t) => t.status == SyncStatus.error).length}',
-                            color: Colors.red,
-                          ),
-                        ],
-                      ),
-                    ),
-                    // 任务列表
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                      child: Row(
-                        children: [
-                          Text(context.watch<LocaleProvider>().t('同步任务状态', 'Task Status'),
-                              style: theme.textTheme.titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.bold)),
-                          const Spacer(),
-                          TextButton.icon(
-                            onPressed: () {},
-                            icon: const Icon(Icons.arrow_forward, size: 14),
-                            label: Text(context.watch<LocaleProvider>().t('管理任务', 'Manage')),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // 任务列表内容
-                    if (tasks.isEmpty)
-                      Expanded(
-                        child: EmptyState(
-                          icon: Icons.sync_disabled,
-                          message: context.watch<LocaleProvider>().t('暂无同步任务', 'No sync tasks'),
-                          action: TextButton(
-                            onPressed: () => AppNavigator.toNewTask(context),
-                            child: Text(context.watch<LocaleProvider>().t('创建第一个同步任务', 'Create First Task')),
-                          ),
-                        ),
-                      )
-                    else
-                      Expanded(
-                        child: ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                          itemCount: tasks.length,
-                          itemBuilder: (context, index) {
-                            final task = tasks[index];
-                            final account =
-                                accountProvider.getAccountById(task.accountId);
-                            final bucket = accountProvider
-                                .getBucketConfigById(task.bucketConfigId);
-                            return _TaskStatusCard(
-                              task: task,
-                              accountName: account?.name ?? context.watch<LocaleProvider>().t('未知账户', 'Unknown Account'),
-                              bucketName: bucket?.bucketName ?? context.watch<LocaleProvider>().t('未知存储桶', 'Unknown Bucket'),
-                              progress: syncProvider.getProgress(task.id),
-                              onSync: () => syncProvider.runSync(task.id),
-                              onEdit: () => AppNavigator.toEditTask(context, task.id),
-                            );
-                          },
-                        ),
-                      ),
-                    // 应用设置区域
-                    const Divider(height: 1),
-                    _AppSettingsSection(),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
+    final sync = context.watch<SyncProvider>();
+    final accounts = context.watch<AccountProvider>();
+    final t = context.watch<LocaleProvider>().t;
+    final colors = Theme.of(context).colorScheme;
+    final tasks = sync.tasks;
+    final enabled = tasks.where((task) => task.isEnabled).length;
+    final canSync = enabled > 0 && !sync.hasAnySyncing;
+    return CustomScrollView(slivers: [
+      SliverToBoxAdapter(
+          child: PageHeader(title: t('控制台', 'Dashboard'), actions: [
+        FilledButton.icon(
+            onPressed: canSync ? sync.runAllEnabledTasks : null,
+            icon: const Icon(Icons.sync_rounded, size: 18),
+            label: Text(sync.hasAnySyncing
+                ? t('同步中…', 'Syncing…')
+                : t('立即同步全部', 'Sync all'))),
+      ])),
+      SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          sliver: SliverLayoutBuilder(builder: (_, constraints) {
+            final columns = constraints.crossAxisExtent >= 720 ? 4 : 2;
+            return SliverGrid(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    mainAxisExtent: 82),
+                delegate: SliverChildListDelegate([
+                  _StatCard(
+                      icon: Icons.manage_accounts_outlined,
+                      label: t('账户数', 'Accounts'),
+                      value: '${accounts.accounts.length}',
+                      color: colors.primary),
+                  _StatCard(
+                      icon: Icons.sync_rounded,
+                      label: t('同步任务', 'Tasks'),
+                      value: '${tasks.length}',
+                      color: colors.secondary),
+                  _StatCard(
+                      icon: Icons.check_circle_outline,
+                      label: t('已启用', 'Enabled'),
+                      value: '$enabled',
+                      color: colors.tertiary),
+                  _StatCard(
+                      icon: Icons.error_outline,
+                      label: t('错误任务', 'Errors'),
+                      value:
+                          '${tasks.where((task) => task.status == SyncStatus.error).length}',
+                      color: colors.error),
+                ]));
+          })),
+      SliverToBoxAdapter(
+          child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+              child: Row(children: [
+                Text(t('同步任务状态', 'Task status'),
+                    style: Theme.of(context).textTheme.titleMedium),
+                const Spacer(),
+                TextButton.icon(
+                    onPressed: onManage,
+                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                    label: Text(t('管理任务', 'Manage tasks'))),
+              ]))),
+      if (tasks.isEmpty)
+        SliverFillRemaining(
+            hasScrollBody: false,
+            child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                child: Card(
+                    child: EmptyState(
+                        icon: Icons.cloud_sync_outlined,
+                        message: t('暂无同步任务', 'No sync tasks'),
+                        action: FilledButton.tonalIcon(
+                            icon: const Icon(Icons.add, size: 16),
+                            onPressed: () => accounts.accounts.isEmpty
+                                ? AppNavigator.toNewAccount(context)
+                                : AppNavigator.toNewTask(context),
+                            label: Text(accounts.accounts.isEmpty
+                                ? t('添加账户', 'Add account')
+                                : t('创建同步任务', 'Create task'))))))),
+      if (tasks.isNotEmpty)
+        SliverPadding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+            sliver: SliverList.builder(
+                itemCount: tasks.length,
+                itemBuilder: (_, index) {
+                  final task = tasks[index];
+                  return _TaskStatusCard(
+                      task: task,
+                      accountName:
+                          accounts.getAccountById(task.accountId)?.name ??
+                              t('未知账户', 'Unknown account'),
+                      bucketName: accounts
+                              .getBucketConfigById(task.bucketConfigId)
+                              ?.bucketName ??
+                          t('未知存储桶', 'Unknown bucket'),
+                      progress: sync.getProgress(task.id),
+                      onSync: () => sync.runSync(task.id),
+                      onEdit: () => AppNavigator.toEditTask(context, task.id));
+                })),
+    ]);
   }
 }
 
-/// 控制台底部应用设置区域
-class _AppSettingsSection extends StatefulWidget {
-  const _AppSettingsSection();
-
-  @override
-  State<_AppSettingsSection> createState() => _AppSettingsSectionState();
-}
-
-class _AppSettingsSectionState extends State<_AppSettingsSection> {
-  bool _expanded = false;
+class AppSettingsScreen extends StatelessWidget {
+  const AppSettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
-      alignment: Alignment.topCenter,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 折叠标题行
-          InkWell(
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(Icons.settings_outlined,
-                      size: 16,
-                      color: theme.colorScheme.onSurfaceVariant),
-                  const SizedBox(width: 8),
-                  Text(
-                    context.watch<LocaleProvider>().t('应用设置', 'App Settings'),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const Spacer(),
-                  Icon(
-                    _expanded
-                        ? Icons.keyboard_arrow_up
-                        : Icons.keyboard_arrow_down,
-                    size: 18,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_expanded) ...[
-            const Divider(height: 1),
-            const _LanguageSetting(),
-            const Divider(height: 1, indent: 24, endIndent: 24),
-            _CloseActionSetting(),
-            const Divider(height: 1, indent: 24, endIndent: 24),
-            const _StartMinimizedSetting(),
-            const Divider(height: 1, indent: 24, endIndent: 24),
-            const _AutoStartSetting(),
-            const Divider(height: 1, indent: 24, endIndent: 24),
-            const _WindowSizeSetting(),
-            const SizedBox(height: 8),
-          ],
-        ],
-      ),
-    );
+    return ListView(children: [
+      PageHeader(
+          title: context.watch<LocaleProvider>().t('应用设置', 'App settings')),
+      Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Card(
+              child: Column(
+            children: const [
+              _LanguageSetting(),
+              Divider(height: 1),
+              _CloseActionSetting(),
+              Divider(height: 1),
+              _StartMinimizedSetting(),
+              Divider(height: 1),
+              _AutoStartSetting(),
+              Divider(height: 1),
+              _WindowSizeSetting(),
+            ],
+          ))),
+    ]);
   }
 }
 
@@ -238,12 +156,13 @@ class _LanguageSetting extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final localeProvider = context.watch<LocaleProvider>();
-    
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: Row(
         children: [
-          Icon(Icons.language, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          Icon(Icons.language,
+              size: 18, color: theme.colorScheme.onSurfaceVariant),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -277,9 +196,9 @@ class _LanguageSetting extends StatelessWidget {
                 ),
                 Text(
                   context.watch<LocaleProvider>().t(
-                    '当前：${localeProvider.locale == 'zh' ? '简体中文' : 'English'}',
-                    'Current: ${localeProvider.locale == 'zh' ? '简体中文' : 'English'}',
-                  ),
+                        '当前：${localeProvider.locale == 'zh' ? '简体中文' : 'English'}',
+                        'Current: ${localeProvider.locale == 'zh' ? '简体中文' : 'English'}',
+                      ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -385,7 +304,9 @@ class _CloseActionSettingState extends State<_CloseActionSetting> {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(context.read<LocaleProvider>().t('已重置，下次关闭时将重新询问', 'Reset, will ask next time')),
+          content: Text(context
+              .read<LocaleProvider>()
+              .t('已重置，下次关闭时将重新询问', 'Reset, will ask next time')),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -409,14 +330,16 @@ class _CloseActionSettingState extends State<_CloseActionSetting> {
                 Row(
                   children: [
                     Text(
-                      context.watch<LocaleProvider>().t('关闭窗口行为', 'Close Window Behavior'),
+                      context
+                          .watch<LocaleProvider>()
+                          .t('关闭窗口行为', 'Close Window Behavior'),
                       style: theme.textTheme.bodyMedium,
                     ),
                     const SizedBox(width: 8),
                     if (!_isSet)
                       Container(
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
                           color: theme.colorScheme.tertiaryContainer,
                           borderRadius: BorderRadius.circular(4),
@@ -430,7 +353,9 @@ class _CloseActionSettingState extends State<_CloseActionSetting> {
                       ),
                     const Spacer(),
                     _SettingRadioChip(
-                      label: context.watch<LocaleProvider>().t('最小化到系统托盘', 'Minimize to Tray'),
+                      label: context
+                          .watch<LocaleProvider>()
+                          .t('最小化到系统托盘', 'Minimize to Tray'),
                       icon: Icons.minimize,
                       value: 'minimize',
                       groupValue: _closeAction,
@@ -438,7 +363,8 @@ class _CloseActionSettingState extends State<_CloseActionSetting> {
                     ),
                     const SizedBox(width: 10),
                     _SettingRadioChip(
-                      label: context.watch<LocaleProvider>().t('退出程序', 'Exit App'),
+                      label:
+                          context.watch<LocaleProvider>().t('退出程序', 'Exit App'),
                       icon: Icons.exit_to_app,
                       value: 'exit',
                       groupValue: _closeAction,
@@ -449,7 +375,8 @@ class _CloseActionSettingState extends State<_CloseActionSetting> {
                       TextButton.icon(
                         onPressed: _onResetSetting,
                         icon: const Icon(Icons.refresh, size: 14),
-                        label: Text(context.watch<LocaleProvider>().t('重置', 'Reset')),
+                        label: Text(
+                            context.watch<LocaleProvider>().t('重置', 'Reset')),
                         style: TextButton.styleFrom(
                           foregroundColor: theme.colorScheme.onSurfaceVariant,
                           textStyle: theme.textTheme.bodySmall,
@@ -461,13 +388,13 @@ class _CloseActionSettingState extends State<_CloseActionSetting> {
                 ),
                 Text(
                   context.watch<LocaleProvider>().t(
-                    _isSet
-                        ? '当前：${_closeAction == 'minimize' ? '最小化到系统托盘' : '退出程序'}'
-                        : '尚未设置，下次关闭时将询问',
-                    _isSet
-                        ? 'Current: ${_closeAction == 'minimize' ? 'Minimize to tray' : 'Exit app'}'
-                        : 'Not set, will ask next time',
-                  ),
+                        _isSet
+                            ? '当前：${_closeAction == 'minimize' ? '最小化到系统托盘' : '退出程序'}'
+                            : '尚未设置，下次关闭时将询问',
+                        _isSet
+                            ? 'Current: ${_closeAction == 'minimize' ? 'Minimize to tray' : 'Exit app'}'
+                            : 'Not set, will ask next time',
+                      ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -511,9 +438,9 @@ class _StartMinimizedSettingState extends State<_StartMinimizedSetting> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(context.read<LocaleProvider>().t(
-            value ? '已启用启动时最小化' : '已禁用启动时最小化',
-            value ? 'Start minimized enabled' : 'Start minimized disabled',
-          )),
+                value ? '已启用启动时最小化' : '已禁用启动时最小化',
+                value ? 'Start minimized enabled' : 'Start minimized disabled',
+              )),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -527,21 +454,24 @@ class _StartMinimizedSettingState extends State<_StartMinimizedSetting> {
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: Row(
         children: [
-          Icon(Icons.minimize, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          Icon(Icons.minimize,
+              size: 18, color: theme.colorScheme.onSurfaceVariant),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  context.watch<LocaleProvider>().t('启动时最小化到托盘', 'Start Minimized to Tray'),
+                  context
+                      .watch<LocaleProvider>()
+                      .t('启动时最小化到托盘', 'Start Minimized to Tray'),
                   style: theme.textTheme.bodyMedium,
                 ),
                 Text(
                   context.watch<LocaleProvider>().t(
-                    '应用启动时自动最小化到系统托盘',
-                    'Automatically minimize to system tray on startup',
-                  ),
+                        '应用启动时自动最小化到系统托盘',
+                        'Automatically minimize to system tray on startup',
+                      ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -601,8 +531,8 @@ class _AutoStartSettingState extends State<_AutoStartSetting> {
   Future<void> _onChanged(bool value) async {
     setState(() => _loading = true);
     try {
-      await _autoStartService.setAutoStart(value);
       final storage = context.read<StorageService>();
+      await _autoStartService.setAutoStart(value);
       await storage.saveAutoStart(value);
       if (mounted) {
         setState(() {
@@ -612,9 +542,9 @@ class _AutoStartSettingState extends State<_AutoStartSetting> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(context.read<LocaleProvider>().t(
-              value ? '已启用开机自启' : '已禁用开机自启',
-              value ? 'Auto-start enabled' : 'Auto-start disabled',
-            )),
+                  value ? '已启用开机自启' : '已禁用开机自启',
+                  value ? 'Auto-start enabled' : 'Auto-start disabled',
+                )),
             duration: const Duration(seconds: 2),
           ),
         );
@@ -625,9 +555,9 @@ class _AutoStartSettingState extends State<_AutoStartSetting> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(context.read<LocaleProvider>().t(
-              '设置开机自启失败: $e',
-              'Failed to set auto-start: $e',
-            )),
+                  '设置开机自启失败: $e',
+                  'Failed to set auto-start: $e',
+                )),
             duration: const Duration(seconds: 3),
           ),
         );
@@ -642,7 +572,8 @@ class _AutoStartSettingState extends State<_AutoStartSetting> {
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: Row(
         children: [
-          Icon(Icons.power_settings_new, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          Icon(Icons.power_settings_new,
+              size: 18, color: theme.colorScheme.onSurfaceVariant),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -654,9 +585,9 @@ class _AutoStartSettingState extends State<_AutoStartSetting> {
                 ),
                 Text(
                   context.watch<LocaleProvider>().t(
-                    '系统启动时自动运行应用',
-                    'Automatically run app on system startup',
-                  ),
+                        '系统启动时自动运行应用',
+                        'Automatically run app on system startup',
+                      ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -735,8 +666,7 @@ class _SettingRadioChip extends StatelessWidget {
                 color: isSelected
                     ? theme.colorScheme.primary
                     : theme.colorScheme.onSurfaceVariant,
-                fontWeight:
-                    isSelected ? FontWeight.w600 : FontWeight.normal,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
               ),
             ),
           ],
@@ -762,35 +692,34 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Expanded(
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, color: color, size: 20),
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
               ),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(value,
-                      style: theme.textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.bold)),
-                  Text(label,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant)),
-                ],
-              ),
-            ],
-          ),
+              child: Icon(icon, color: color, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(value,
+                    style: theme.textTheme.headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.bold)),
+                Text(label,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -862,9 +791,12 @@ class _TaskStatusCard extends StatelessWidget {
                       )
                     : Icon(statusIcon, size: 18, color: statusColor),
                 const SizedBox(width: 8),
-                Text(task.name,
-                    style: theme.textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w600)),
+                Expanded(
+                    child: Text(task.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w600))),
                 const SizedBox(width: 8),
                 if (!task.isEnabled)
                   Container(
@@ -874,11 +806,11 @@ class _TaskStatusCard extends StatelessWidget {
                       color: theme.colorScheme.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(4),
                     ),
-                    child: Text(context.watch<LocaleProvider>().t('已禁用', 'Disabled'),
+                    child: Text(
+                        context.watch<LocaleProvider>().t('已禁用', 'Disabled'),
                         style: theme.textTheme.labelSmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant)),
                   ),
-                const Spacer(),
                 IconButton(
                   icon: const Icon(Icons.edit_outlined, size: 16),
                   onPressed: onEdit,
@@ -893,10 +825,12 @@ class _TaskStatusCard extends StatelessWidget {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   ),
-                  child: Text(context.watch<LocaleProvider>().t(
-                    isSyncing ? '同步中' : '立即同步',
-                    isSyncing ? 'Syncing' : 'Sync Now',
-                  ), style: const TextStyle(fontSize: 12)),
+                  child: Text(
+                      context.watch<LocaleProvider>().t(
+                            isSyncing ? '同步中' : '立即同步',
+                            isSyncing ? 'Syncing' : 'Sync Now',
+                          ),
+                      style: const TextStyle(fontSize: 12)),
                 ),
               ],
             ),
@@ -918,28 +852,26 @@ class _TaskStatusCard extends StatelessWidget {
               spacing: 16,
               runSpacing: 4,
               children: [
-                _InfoChip(
-                    icon: Icons.folder_outlined, label: task.localPath),
+                _InfoChip(icon: Icons.folder_outlined, label: task.localPath),
                 _InfoChip(
                     icon: Icons.cloud_outlined,
                     label: '$bucketName/${task.remotePath}'),
                 _InfoChip(
-                    icon: Icons.swap_horiz,
-                    label: task.syncDirection.label),
+                    icon: Icons.swap_horiz, label: task.syncDirection.label),
                 if (task.intervalMinutes > 0)
                   _InfoChip(
                       icon: Icons.schedule,
                       label: context.watch<LocaleProvider>().t(
-                        '每 ${task.intervalMinutes} 分钟',
-                        'Every ${task.intervalMinutes} min',
-                      )),
+                            '每 ${task.intervalMinutes} 分钟',
+                            'Every ${task.intervalMinutes} min',
+                          )),
                 if (task.lastSyncAt != null)
                   _InfoChip(
                       icon: Icons.access_time,
                       label: context.watch<LocaleProvider>().t(
-                        '上次: ${DateFormat('MM-dd HH:mm').format(task.lastSyncAt!.toLocal())}',
-                        'Last: ${DateFormat('MM-dd HH:mm').format(task.lastSyncAt!.toLocal())}',
-                      )),
+                            '上次: ${DateFormat('MM-dd HH:mm').format(task.lastSyncAt!.toLocal())}',
+                            'Last: ${DateFormat('MM-dd HH:mm').format(task.lastSyncAt!.toLocal())}',
+                          )),
               ],
             ),
             if (isError && task.lastError != null) ...[
@@ -993,8 +925,8 @@ class _InfoChip extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 200),
           child: Text(
             label,
-            style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant),
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             overflow: TextOverflow.ellipsis,
           ),
         ),
@@ -1057,9 +989,9 @@ class _WindowSizeSettingState extends State<_WindowSizeSetting> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(context.read<LocaleProvider>().t(
-            '窗口大小已更改，重启应用后生效',
-            'Window size changed, will take effect after restart',
-          )),
+                '窗口大小已更改，重启应用后生效',
+                'Window size changed, will take effect after restart',
+              )),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -1075,14 +1007,17 @@ class _WindowSizeSettingState extends State<_WindowSizeSetting> {
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: Row(
         children: [
-          Icon(Icons.aspect_ratio, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          Icon(Icons.aspect_ratio,
+              size: 18, color: theme.colorScheme.onSurfaceVariant),
           const SizedBox(width: 12),
-          Text(locale.t('窗口大小', 'Window Size'), style: theme.textTheme.bodyMedium),
+          Text(locale.t('窗口大小', 'Window Size'),
+              style: theme.textTheme.bodyMedium),
           const Spacer(),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+              color: theme.colorScheme.surfaceContainerHighest
+                  .withValues(alpha: 0.3),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: theme.colorScheme.outline.withValues(alpha: 0.2),

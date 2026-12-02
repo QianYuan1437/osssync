@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 import 'app.dart';
+import 'widgets/main_shell.dart';
 import 'providers/account_provider.dart';
 import 'providers/locale_provider.dart';
 import 'providers/sync_provider.dart';
@@ -24,7 +25,7 @@ void main() async {
   final startMinimized = storage.getStartMinimized();
   final windowOptions = WindowOptions(
     size: Size(windowWidth, windowHeight),
-    minimumSize: const Size(900, 600),
+    minimumSize: const Size(800, 600),
     center: true,
     title: 'OSS Sync',
     titleBarStyle: TitleBarStyle.normal,
@@ -63,7 +64,7 @@ void main() async {
         ChangeNotifierProvider.value(value: syncProvider),
         Provider.value(value: storage),
       ],
-      child: const AppWithTray(),
+      child: const OssSyncApp(home: AppWithTray()),
     ),
   );
 }
@@ -204,7 +205,7 @@ class _AppWithTrayState extends State<AppWithTray>
 
   @override
   Widget build(BuildContext context) {
-    return const OssSyncApp();
+    return const MainShell();
   }
 }
 
@@ -286,7 +287,7 @@ class _CloseActionDialogState extends State<_CloseActionDialog> {
               Padding(
                 padding: const EdgeInsets.only(left: 4, top: 4),
                 child: Text(
-                  '提示：可在"控制台 → 应用设置"中随时更改',
+                  '提示：可在"设置"中随时更改',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                     fontStyle: FontStyle.italic,

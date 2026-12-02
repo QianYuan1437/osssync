@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'package:xml/xml.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
@@ -26,12 +26,13 @@ class OssService {
   final BucketConfig bucket;
   late final Dio _dio;
 
-  OssService({required this.account, required this.bucket}) {
-    _dio = Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(minutes: 10),
-      sendTimeout: const Duration(minutes: 10),
-    ));
+  OssService({required this.account, required this.bucket, Dio? client}) {
+    _dio = client ??
+        Dio(BaseOptions(
+          connectTimeout: const Duration(seconds: 30),
+          receiveTimeout: const Duration(minutes: 10),
+          sendTimeout: const Duration(minutes: 10),
+        ));
   }
 
   String get _baseUrl => 'https://${bucket.bucketName}.${bucket.endpoint}';
@@ -64,10 +65,9 @@ class OssService {
   }) {
     final date = _formatDate(DateTime.now());
     final canonicalizedResource = '/${bucket.bucketName}/$objectKey';
-    final signature = _sign(
-        method, contentMd5, contentType, date, canonicalizedResource);
-    final auth =
-        'OSS ${account.accessKeyId}:$signature';
+    final signature =
+        _sign(method, contentMd5, contentType, date, canonicalizedResource);
+    final auth = 'OSS ${account.accessKeyId}:$signature';
 
     return {
       'Date': date,
@@ -110,78 +110,34 @@ class OssService {
       final parsed = _parseListObjectsXml(xmlStr);
       objects.addAll(parsed['objects'] as List<OssObject>);
       isTruncated = parsed['isTruncated'] as bool;
-      marker = parsed['nextMarker'] as String?;
-      if (marker == null || marker.isEmpty) isTruncated = false;
+      if (isTruncated) {
+        final page = parsed['objects'] as List<OssObject>;
+        final next = parsed['nextMarker'] as String? ?? page.lastOrNull?.key;
+        if (next == null || next.isEmpty || next == marker) {
+          throw const FormatException('OSS 返回了无效的分页标记');
+        }
+        marker = next;
+      }
     }
 
     return objects;
   }
 
-  String _decodeXmlEntities(String text) {
-    return text
-        .replaceAll('&amp;', '&')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&apos;', "'");
-  }
-
   Map<String, dynamic> _parseListObjectsXml(String xmlStr) {
-    final objects = <OssObject>[];
-    bool isTruncated = false;
-    String? nextMarker;
-
-    // 解析 IsTruncated
-    final truncatedMatch =
-        RegExp(r'<IsTruncated>(.*?)</IsTruncated>').firstMatch(xmlStr);
-    if (truncatedMatch != null) {
-      isTruncated = truncatedMatch.group(1)?.toLowerCase() == 'true';
-    }
-
-    // 解析 NextMarker
-    final markerMatch =
-        RegExp(r'<NextMarker>(.*?)</NextMarker>').firstMatch(xmlStr);
-    if (markerMatch != null) {
-      nextMarker = _decodeXmlEntities(markerMatch.group(1)!);
-    }
-
-    // 解析 Contents
-    final contentRegex = RegExp(
-        r'<Contents>(.*?)</Contents>',
-        dotAll: true);
-    for (final match in contentRegex.allMatches(xmlStr)) {
-      final content = match.group(1)!;
-      final rawKey = RegExp(r'<Key>(.*?)</Key>').firstMatch(content)?.group(1) ?? '';
-      final key = _decodeXmlEntities(rawKey);
-      final etag = (RegExp(r'<ETag>(.*?)</ETag>').firstMatch(content)?.group(1) ?? '')
-          .replaceAll('"', '')
-          .toLowerCase();
-      final size = int.tryParse(
-              RegExp(r'<Size>(.*?)</Size>').firstMatch(content)?.group(1) ?? '0') ??
-          0;
-      final lastModifiedStr =
-          RegExp(r'<LastModified>(.*?)</LastModified>').firstMatch(content)?.group(1) ?? '';
-      DateTime lastModified;
-      try {
-        lastModified = DateTime.parse(lastModifiedStr);
-      } catch (_) {
-        lastModified = DateTime.now();
-      }
-
-      if (key.isNotEmpty) {
-        objects.add(OssObject(
-          key: key,
-          etag: etag,
-          size: size,
-          lastModified: lastModified,
-        ));
-      }
-    }
-
+    final root = XmlDocument.parse(xmlStr).rootElement;
+    final objects = root.findElements('Contents').map((element) {
+      String field(String name) => element.getElement(name)!.innerText;
+      return OssObject(
+        key: field('Key'),
+        etag: field('ETag').replaceAll('"', '').toLowerCase(),
+        size: int.parse(field('Size')),
+        lastModified: DateTime.parse(field('LastModified')).toUtc(),
+      );
+    }).toList();
     return {
       'objects': objects,
-      'isTruncated': isTruncated,
-      'nextMarker': nextMarker,
+      'isTruncated': root.getElement('IsTruncated')?.innerText == 'true',
+      'nextMarker': root.getElement('NextMarker')?.innerText,
     };
   }
 
@@ -193,15 +149,15 @@ class OssService {
     void Function(int sent, int total)? onProgress,
   }) async {
     final file = File(localFilePath);
-    final bytes = await file.readAsBytes();
-    final md5 = base64.encode(md5Hash(bytes));
+    final length = await file.length();
+    final digest = await md5.bind(file.openRead()).first;
     final contentType = _guessContentType(localFilePath);
 
     final headers = _buildHeaders(
       method: 'PUT',
       objectKey: objectKey,
       contentType: contentType,
-      contentMd5: md5,
+      contentMd5: base64.encode(digest.bytes),
     );
 
     // URL编码objectKey,但签名已经用原始key计算
@@ -209,11 +165,11 @@ class OssService {
 
     await _dio.put(
       '$_baseUrl/$encodedKey',
-      data: Stream.fromIterable([bytes]),
+      data: file.openRead(),
       options: Options(
         headers: {
           ...headers,
-          'Content-Length': bytes.length,
+          'Content-Length': length,
         },
         contentType: contentType,
       ),
@@ -242,12 +198,19 @@ class OssService {
     // URL编码objectKey,但签名已经用原始key计算
     final encodedKey = Uri.encodeComponent(objectKey).replaceAll('%2F', '/');
 
-    await _dio.download(
-      '$_baseUrl/$encodedKey',
-      localFilePath,
-      options: Options(headers: headers),
-      onReceiveProgress: onProgress,
-    );
+    final staging = await dir.createTemp('.osssync-');
+    try {
+      final partial = File('${staging.path}/download');
+      await _dio.download(
+        '$_baseUrl/$encodedKey',
+        partial.path,
+        options: Options(headers: headers),
+        onReceiveProgress: onProgress,
+      );
+      await partial.rename(localFilePath);
+    } finally {
+      await staging.delete(recursive: true);
+    }
   }
 
   // ─── 删除 ─────────────────────────────────────────────────────────────────────
@@ -290,10 +253,6 @@ class OssService {
   }
 
   // ─── 工具方法 ─────────────────────────────────────────────────────────────────
-
-  Uint8List md5Hash(Uint8List data) {
-    return Uint8List.fromList(md5.convert(data).bytes);
-  }
 
   String _guessContentType(String filePath) {
     final ext = filePath.split('.').last.toLowerCase();

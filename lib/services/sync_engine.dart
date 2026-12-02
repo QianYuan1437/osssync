@@ -1,273 +1,161 @@
 import 'dart:io';
+
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
+
 import '../models/account_model.dart';
 import '../models/bucket_config.dart';
-import '../models/sync_task.dart';
 import '../models/sync_log.dart';
+import '../models/sync_task.dart';
 import 'oss_service.dart';
 
-class SyncResult {
-  final int uploaded;
-  final int downloaded;
-  final int skipped;
-  final int deleted;
-  final List<String> errors;
-  final Duration duration;
-
-  SyncResult({
-    required this.uploaded,
-    required this.downloaded,
-    required this.skipped,
-    required this.deleted,
-    required this.errors,
-    required this.duration,
-  });
-}
-
 class SyncEngine {
-  final _uuid = const Uuid();
-  bool _isCancelled = false;
+  SyncEngine({this.createService = OssService.new});
 
-  /// 取消正在进行的同步任务
-  void cancel() {
-    _isCancelled = true;
-  }
+  final OssService Function({
+    required AccountModel account,
+    required BucketConfig bucket,
+  }) createService;
+  bool _cancelled = false;
 
-  /// 执行同步任务，返回同步日志
+  void cancel() => _cancelled = true;
+
   Future<SyncLog> runSync({
     required SyncTask task,
     required AccountModel account,
     required BucketConfig bucket,
     void Function(String message)? onProgress,
   }) async {
-    _isCancelled = false; // 重置取消标志
-    final startTime = DateTime.now();
-    int uploaded = 0, downloaded = 0, skipped = 0, deleted = 0;
+    final started = DateTime.now();
+    final oss = createService(account: account, bucket: bucket);
     final errors = <String>[];
-
-    final oss = OssService(account: account, bucket: bucket);
-    final remotePrefixNorm = _normalizeRemotePath(task.remotePath);
-
+    int uploaded = 0, downloaded = 0, skipped = 0;
     try {
-      if (_isCancelled) throw Exception('同步已取消');
-      
-      onProgress?.call('正在获取本地文件列表...');
-      final localFiles = await _scanLocalFiles(task.localPath);
-
-      if (_isCancelled) throw Exception('同步已取消');
-      
-      onProgress?.call('正在获取 OSS 文件列表...');
-      final ossObjects = await oss.listObjects(remotePrefixNorm);
-      final ossMap = <String, OssObject>{};
-      for (final obj in ossObjects) {
-        // 去掉前缀，得到相对路径
-        final relKey = obj.key.startsWith(remotePrefixNorm)
-            ? obj.key.substring(remotePrefixNorm.length)
-            : obj.key;
-        if (relKey.isNotEmpty) ossMap[relKey] = obj;
+      final root = Directory(task.localPath);
+      if (!await root.exists()) {
+        if (task.syncDirection != SyncDirection.download) {
+          throw FileSystemException('本地同步目录不存在', root.path);
+        }
+        await root.create(recursive: true);
+      }
+      final prefix = task.remotePath
+          .replaceAll('\\', '/')
+          .replaceAll(RegExp(r'^/+|/+$'), '');
+      final folder = prefix.isEmpty ? '' : '$prefix/';
+      onProgress?.call('正在获取 OSS 文件列表…');
+      final remote = <String, OssObject>{
+        for (final obj in await oss.listObjects(folder))
+          if (obj.key.startsWith(folder) && !obj.key.endsWith('/'))
+            obj.key.substring(folder.length): obj,
+      };
+      onProgress?.call('正在扫描本地目录…');
+      final local = <String, File>{};
+      await for (final entry
+          in root.list(recursive: true, followLinks: false)) {
+        if (_cancelled) throw StateError('同步已取消');
+        if (entry is File) {
+          local[p.split(p.relative(entry.path, from: root.path)).join('/')] =
+              entry;
+        }
       }
 
-      switch (task.syncDirection) {
-        case SyncDirection.upload:
-          final r = await _doUpload(
-            oss: oss,
-            localFiles: localFiles,
-            ossMap: ossMap,
-            localBasePath: task.localPath,
-            remotePrefix: remotePrefixNorm,
-            onProgress: onProgress,
-          );
-          uploaded = r['uploaded']!;
-          skipped = r['skipped']!;
-          errors.addAll(r['errors'] as List<String>);
-          break;
-
-        case SyncDirection.download:
-          final r = await _doDownload(
-            oss: oss,
-            localFiles: localFiles,
-            ossMap: ossMap,
-            localBasePath: task.localPath,
-            remotePrefix: remotePrefixNorm,
-            onProgress: onProgress,
-          );
-          downloaded = r['downloaded']!;
-          skipped = r['skipped']!;
-          errors.addAll(r['errors'] as List<String>);
-          break;
-
-        case SyncDirection.bidirectional:
-          final ru = await _doUpload(
-            oss: oss,
-            localFiles: localFiles,
-            ossMap: ossMap,
-            localBasePath: task.localPath,
-            remotePrefix: remotePrefixNorm,
-            onProgress: onProgress,
-          );
-          uploaded = (ru['uploaded'] as int?) ?? 0;
-          skipped += (ru['skipped'] as int?) ?? 0;
-          errors.addAll(ru['errors'] as List<String>);
-
-          final rd = await _doDownload(
-            oss: oss,
-            localFiles: localFiles,
-            ossMap: ossMap,
-            localBasePath: task.localPath,
-            remotePrefix: remotePrefixNorm,
-            onProgress: onProgress,
-            skipExisting: true,
-          );
-          downloaded = (rd['downloaded'] as int?) ?? 0;
-          skipped += (rd['skipped'] as int?) ?? 0;
-          errors.addAll(rd['errors'] as List<String>);
-          break;
+      final keys = <String>{
+        if (task.syncDirection != SyncDirection.download) ...local.keys,
+        if (task.syncDirection != SyncDirection.upload) ...remote.keys,
+      };
+      final spellings = <String, String>{};
+      final collisions = <String>{};
+      if (Platform.isWindows && task.syncDirection != SyncDirection.upload) {
+        for (final key in {...local.keys, ...remote.keys}) {
+          final folded = key.toLowerCase();
+          if (spellings.putIfAbsent(folded, () => key) != key) {
+            collisions.add(folded);
+          }
+        }
+      }
+      for (final key in keys) {
+        if (_cancelled) throw StateError('同步已取消');
+        try {
+          if (collisions.contains(key.toLowerCase())) {
+            throw StateError('文件名仅大小写不同，请手动处理');
+          }
+          final file = local[key];
+          final obj = remote[key];
+          var upload =
+              obj == null || task.syncDirection == SyncDirection.upload;
+          if (file != null && obj != null) {
+            final stat = await file.stat();
+            if (stat.size == obj.size &&
+                (await md5.bind(file.openRead()).first).toString() ==
+                    obj.etag) {
+              skipped++;
+              continue;
+            }
+            if (task.syncDirection == SyncDirection.bidirectional) {
+              // OSS reports whole seconds. A tie cannot identify a newer copy.
+              final localSecond = stat.modified.millisecondsSinceEpoch ~/ 1000;
+              final remoteSecond =
+                  obj.lastModified.millisecondsSinceEpoch ~/ 1000;
+              if (localSecond == remoteSecond) {
+                throw StateError('修改时间相同但内容无法确认一致，请手动处理');
+              }
+              upload = localSecond > remoteSecond;
+            }
+          }
+          if (upload) {
+            onProgress?.call('上传: $key');
+            await oss.uploadFile(file!.path, '$folder$key');
+            uploaded++;
+          } else {
+            final target = await _downloadTarget(root, key);
+            onProgress?.call('下载: $key');
+            await oss.downloadFile(obj!.key, target.path);
+            await target.setLastModified(obj.lastModified);
+            downloaded++;
+          }
+        } catch (e) {
+          errors.add('$key: $e');
+        }
       }
     } catch (e) {
       errors.add('同步失败: $e');
     }
-
-    final duration = DateTime.now().difference(startTime);
-    final hasError = errors.isNotEmpty;
-    final message = hasError
-        ? '同步完成（有错误）: 上传 $uploaded, 下载 $downloaded, 跳过 $skipped\n${errors.join('\n')}'
-        : '同步成功: 上传 $uploaded, 下载 $downloaded, 跳过 $skipped';
-
+    final counts = '上传 $uploaded, 下载 $downloaded, 跳过 $skipped';
     return SyncLog(
-      id: _uuid.v4(),
+      id: const Uuid().v4(),
       taskId: task.id,
       taskName: task.name,
-      timestamp: startTime,
-      level: hasError ? LogLevel.error : LogLevel.success,
-      message: message,
+      timestamp: started,
+      level: errors.isEmpty ? LogLevel.success : LogLevel.error,
+      message:
+          errors.isEmpty ? '同步成功: $counts' : '$counts\n${errors.join('\n')}',
       filesUploaded: uploaded,
       filesDownloaded: downloaded,
       filesSkipped: skipped,
-      filesDeleted: deleted,
-      duration: duration,
+      duration: DateTime.now().difference(started),
     );
   }
 
-  // ─── 上传逻辑 ─────────────────────────────────────────────────────────────────
-
-  Future<Map<String, dynamic>> _doUpload({
-    required OssService oss,
-    required Map<String, String> localFiles, // relPath -> md5
-    required Map<String, OssObject> ossMap,
-    required String localBasePath,
-    required String remotePrefix,
-    void Function(String)? onProgress,
-  }) async {
-    int uploaded = 0, skipped = 0;
-    final errors = <String>[];
-
-    for (final entry in localFiles.entries) {
-      final relPath = entry.key;
-      final localMd5 = entry.value;
-      final ossKey = '$remotePrefix${relPath.replaceAll('\\', '/')}';
-      final ossRelKey = relPath.replaceAll('\\', '/');
-
-      final ossObj = ossMap[ossRelKey];
-      if (ossObj != null && ossObj.etag == localMd5) {
-        skipped++;
-        continue;
+  Future<File> _downloadTarget(Directory root, String key) async {
+    var path = root.path;
+    for (final part in key.split('/')) {
+      if (part.isEmpty ||
+          part == '.' ||
+          part == '..' ||
+          part.contains('\\') ||
+          (Platform.isWindows &&
+              (RegExp(r'[<>:"|?*\x00-\x1f]|[. ]$').hasMatch(part) ||
+                  RegExp(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)',
+                          caseSensitive: false)
+                      .hasMatch(part)))) {
+        throw FormatException('对象名称无法映射到本地文件', key);
       }
-
-      try {
-        onProgress?.call('上传: $relPath');
-        final localPath = p.join(localBasePath, relPath);
-        await oss.uploadFile(localPath, ossKey);
-        uploaded++;
-      } catch (e) {
-        errors.add('上传失败 $relPath: $e');
+      path = p.join(path, part);
+      if (await FileSystemEntity.isLink(path)) {
+        throw FileSystemException('同步路径包含链接', path);
       }
     }
-
-    return {'uploaded': uploaded, 'skipped': skipped, 'errors': errors};
-  }
-
-  // ─── 下载逻辑 ─────────────────────────────────────────────────────────────────
-
-  Future<Map<String, dynamic>> _doDownload({
-    required OssService oss,
-    required Map<String, String> localFiles,
-    required Map<String, OssObject> ossMap,
-    required String localBasePath,
-    required String remotePrefix,
-    void Function(String)? onProgress,
-    bool skipExisting = false,
-  }) async {
-    int downloaded = 0, skipped = 0;
-    final errors = <String>[];
-
-    for (final entry in ossMap.entries) {
-      final ossRelKey = entry.key;
-      final ossObj = entry.value;
-      final localRelPath = ossRelKey.replaceAll('/', p.separator);
-
-      // 双向同步时跳过本地已有且 MD5 相同的文件
-      if (skipExisting) {
-        final localMd5 = localFiles[localRelPath];
-        if (localMd5 != null && localMd5 == ossObj.etag) {
-          skipped++;
-          continue;
-        }
-        // 本地已有但 MD5 不同时，以 OSS 为准（下载覆盖）
-      } else {
-        final localMd5 = localFiles[localRelPath];
-        if (localMd5 != null && localMd5 == ossObj.etag) {
-          skipped++;
-          continue;
-        }
-      }
-
-      try {
-        onProgress?.call('下载: $ossRelKey');
-        final localPath = p.join(localBasePath, localRelPath);
-        final ossKey = '$remotePrefix$ossRelKey';
-        await oss.downloadFile(ossKey, localPath);
-        downloaded++;
-      } catch (e) {
-        errors.add('下载失败 $ossRelKey: $e');
-      }
-    }
-
-    return {'downloaded': downloaded, 'skipped': skipped, 'errors': errors};
-  }
-
-  // ─── 工具方法 ─────────────────────────────────────────────────────────────────
-
-  /// 扫描本地文件夹，返回 相对路径 -> MD5 的映射
-  Future<Map<String, String>> _scanLocalFiles(String basePath) async {
-    final result = <String, String>{};
-    final dir = Directory(basePath);
-    if (!await dir.exists()) return result;
-
-    await for (final entity in dir.list(recursive: true, followLinks: false)) {
-      if (_isCancelled) break;
-      
-      if (entity is File) {
-        try {
-          final relPath = p.relative(entity.path, from: basePath);
-          final digest = await md5.bind(entity.openRead()).first;
-          result[relPath] = digest.toString();
-        } catch (e) {
-          // 跳过无法读取的文件（权限问题等）
-          continue;
-        }
-      }
-    }
-    return result;
-  }
-
-  String _normalizeRemotePath(String remotePath) {
-    if (remotePath.isEmpty) return '';
-    // 确保以 / 结尾，不以 / 开头
-    var path = remotePath.replaceAll('\\', '/');
-    if (path.startsWith('/')) path = path.substring(1);
-    if (path.isNotEmpty && !path.endsWith('/')) path = '$path/';
-    return path;
+    return File(path);
   }
 }
