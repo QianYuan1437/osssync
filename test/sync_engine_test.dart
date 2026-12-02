@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -19,6 +20,8 @@ void main() {
   late Map<String, String> remote;
   late List<String> transfers;
   var failedDownload = false;
+  Completer<void>? partialSent;
+  Completer<void>? releaseServer;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('oss-sync-test-');
@@ -59,7 +62,12 @@ void main() {
         }
       } else {
         transfers.add('download $key');
-        if (failedDownload) {
+        if (partialSent != null) {
+          response.add([1]);
+          await response.flush();
+          partialSent!.complete();
+          await releaseServer!.future;
+        } else if (failedDownload) {
           response.contentLength = 150;
           final socket = await response.detachSocket();
           socket.add([0]);
@@ -67,7 +75,7 @@ void main() {
           await socket.close();
           return;
         }
-        response.add(utf8.encode(remote[key]!));
+        if (partialSent == null) response.add(utf8.encode(remote[key]!));
       }
       await response.close();
     });
@@ -79,10 +87,13 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  Future<SyncLog> run(SyncDirection direction) => SyncEngine(
+  SyncEngine engine() => SyncEngine(
         createService: ({required account, required bucket}) =>
             OssService(account: account, bucket: bucket, client: client),
-      ).runSync(
+      );
+
+  Future<SyncLog> run(SyncDirection direction, [SyncEngine? active]) =>
+      (active ?? engine()).runSync(
         task: SyncTask(
             id: 't',
             name: 'backup',
@@ -170,5 +181,24 @@ void main() {
     expect((await run(SyncDirection.download)).level, LogLevel.error);
     expect(await file.readAsString(), 'original');
     expect(await root.list().length, 1);
+  });
+  test('Cancelling a stalled download closes it and removes staging data',
+      () async {
+    final file = await local('file', 'original', -1);
+    remote['docs/file'] = 'different';
+    partialSent = Completer<void>();
+    releaseServer = Completer<void>();
+    final active = engine();
+    final running = run(SyncDirection.download, active);
+    try {
+      await partialSent!.future.timeout(const Duration(seconds: 3));
+      active.cancel();
+      final log = await running.timeout(const Duration(seconds: 2));
+      expect(log.level, LogLevel.error);
+      expect(await file.readAsString(), 'original');
+      expect(await root.list().length, 1);
+    } finally {
+      releaseServer!.complete();
+    }
   });
 }

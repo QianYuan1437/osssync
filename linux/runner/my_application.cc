@@ -25,74 +25,8 @@ static void my_application_activate(GApplication* application) {
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
-  // 设置窗口默认暗色主题
-  GtkSettings* settings = gtk_settings_get_default();
-  g_object_set(settings, "gtk-application-prefer-dark-theme", TRUE, nullptr);
-
-  // Use a header bar when running in GNOME as this is the common style used
-  // by applications and is the setup most users will be using (e.g. Ubuntu
-  // desktop).
-  // If running on X and not using GNOME then just use a traditional title bar
-  // in case the window manager does more exotic layout, e.g. tiling.
-  // If running on Wayland assume the header bar will work (may need changing
-  // if future cases occur).
-  gboolean use_header_bar = TRUE;
-#ifdef GDK_WINDOWING_X11
-  GdkScreen* screen = gtk_window_get_screen(window);
-  if (GDK_IS_X11_SCREEN(screen)) {
-    const gchar* wm_name = gdk_x11_screen_get_window_manager_name(screen);
-    if (g_strcmp0(wm_name, "GNOME Shell") != 0) {
-      use_header_bar = FALSE;
-    }
-  }
-#endif
-  if (use_header_bar) {
-    GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
-    gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "osssync");
-    gtk_header_bar_set_show_close_button(header_bar, TRUE);
-
-    // 应用暗色主题 CSS，使标题栏与 Flutter 暗色主题一致
-    GtkCssProvider* css_provider = gtk_css_provider_new();
-    gtk_css_provider_load_from_data(
-        css_provider,
-        "headerbar {"
-        "  background-color: #1E1E1E;"
-        "  color: #FFFFFF;"
-        "  border-bottom: 1px solid #2D2D2D;"
-        "}"
-        "headerbar:backdrop {"
-        "  background-color: #1E1E1E;"
-        "  color: #FFFFFF;"
-        "}"
-        "headerbar title {"
-        "  color: #FFFFFF;"
-        "}"
-        "headerbar title:backdrop {"
-        "  color: #FFFFFF;"
-        "}"
-        "headerbar button {"
-        "  color: #FFFFFF;"
-        "}"
-        "headerbar button:hover {"
-        "  background-color: #3A3A3A;"
-        "}"
-        "headerbar button:backdrop {"
-        "  color: #FFFFFF;"
-        "}",
-        -1, nullptr);
-    GtkStyleContext* context = gtk_widget_get_style_context(
-        GTK_WIDGET(header_bar));
-    gtk_style_context_add_provider(
-        context,
-        GTK_STYLE_PROVIDER(css_provider),
-        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-    g_object_unref(css_provider);
-
-    gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
-  } else {
-    gtk_window_set_title(window, "osssync");
-  }
+  gtk_window_set_title(window, "OSS Sync");
+  gtk_window_set_decorated(window, FALSE);
 
   gtk_window_set_default_size(window, 1280, 720);
 

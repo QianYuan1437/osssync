@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:window_manager/window_manager.dart';
 import 'package:provider/provider.dart';
 
 import 'providers/theme_provider.dart';
 import 'widgets/main_shell.dart';
+import 'widgets/desktop_title_bar.dart';
 
 class OssSyncApp extends StatelessWidget {
   const OssSyncApp({super.key, this.home = const MainShell()});
@@ -10,17 +13,31 @@ class OssSyncApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final appearance = context.watch<ThemeProvider>();
+    final opacity = appearance.translucent ? appearance.opacity : 1.0;
     return MaterialApp(
       title: 'OSS Sync',
       debugShowCheckedModeBanner: false,
-      themeMode: context.watch<ThemeProvider>().themeMode,
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
+      themeMode: appearance.themeMode,
+      theme: _theme(Brightness.light, opacity),
+      darkTheme: _theme(Brightness.dark, opacity),
+      builder: (context, navigator) {
+        if (!hasDesktopCaption) return navigator!;
+        appearance.applyMaterial(Theme.of(context).brightness);
+        final content = Column(children: [
+          const DesktopTitleBar(),
+          Expanded(child: navigator!),
+        ]);
+        return Overlay.wrap(
+            child: defaultTargetPlatform == TargetPlatform.linux
+                ? DragToResizeArea(resizeEdgeSize: 4, child: content)
+                : content);
+      },
       home: home,
     );
   }
 
-  ThemeData _theme(Brightness brightness) {
+  ThemeData _theme(Brightness brightness, double opacity) {
     final colors = ColorScheme.fromSeed(
         seedColor: const Color(0xffa47c16), brightness: brightness);
     final dark = brightness == Brightness.dark;
@@ -40,12 +57,15 @@ class OssSyncApp extends StatelessWidget {
         'Noto Sans CJK SC'
       ],
       scaffoldBackgroundColor:
-          dark ? const Color(0xff17171c) : const Color(0xfff8f7f5),
+          (dark ? const Color(0xff17171c) : const Color(0xfff8f7f5))
+              .withValues(alpha: opacity),
+      buttonTheme: const ButtonThemeData(alignedDropdown: true),
       dividerTheme: DividerThemeData(color: outline),
       navigationRailTheme: NavigationRailThemeData(
           backgroundColor: Colors.transparent,
           indicatorColor: colors.primaryContainer),
-      cardTheme: CardThemeData(color: surface, elevation: 0, shape: card),
+      cardTheme: CardThemeData(
+          color: surface.withValues(alpha: opacity), elevation: 0, shape: card),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: colors.surfaceContainerHighest.withValues(alpha: .55),

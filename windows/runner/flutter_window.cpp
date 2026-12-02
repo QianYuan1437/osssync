@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <dwmapi.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -27,19 +28,38 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+  window_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "osssync/window",
+      &flutter::StandardMethodCodec::GetInstance());
+  window_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() != "prepareMaterial") {
+      result->NotImplemented();
+      return;
+    }
+    const auto* effect = call.arguments() ? std::get_if<std::string>(call.arguments()) : nullptr;
+    if (!effect) {
+      result->Error("invalid_argument", "Expected a window material");
+      return;
+    }
+    // Clear the Windows 11 backdrop before switching to a different compositor effect.
+    const int none = 1;
+    DwmSetWindowAttribute(GetHandle(), 38, &none, sizeof(none));
+    OSVERSIONINFOEXW version{};
+    version.dwOSVersionInfoSize = sizeof(version);
+    version.dwMajorVersion = 10;
+    version.dwBuildNumber = *effect == "mica" ? 22000 : 17134;
+    DWORDLONG mask = VerSetConditionMask(0, VER_MAJORVERSION, VER_GREATER_EQUAL);
+    mask = VerSetConditionMask(mask, VER_BUILDNUMBER, VER_GREATER_EQUAL);
+    const bool supported = (*effect != "mica" && *effect != "acrylic") ||
+        VerifyVersionInfoW(&version, VER_MAJORVERSION | VER_BUILDNUMBER, mask);
+    result->Success(flutter::EncodableValue(supported));
   });
-
-  // Flutter can complete the first frame before the "show window" callback is
-  // registered. The following call ensures a frame is pending to ensure the
-  // window is shown. It is a no-op if the first frame hasn't completed yet.
-  flutter_controller_->ForceRedraw();
-
+  // Dart shows the window once the caption and stored startup settings are ready.
   return true;
 }
 
 void FlutterWindow::OnDestroy() {
+  window_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

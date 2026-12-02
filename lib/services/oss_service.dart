@@ -25,6 +25,9 @@ class OssService {
   final AccountModel account;
   final BucketConfig bucket;
   late final Dio _dio;
+  final _cancel = CancelToken();
+
+  void cancel() => _cancel.cancel('同步已取消');
 
   OssService({required this.account, required this.bucket, Dio? client}) {
     _dio = client ??
@@ -100,6 +103,7 @@ class OssService {
       final response = await _dio.get(
         _baseUrl,
         queryParameters: queryParams,
+        cancelToken: _cancel,
         options: Options(headers: {
           'Date': date,
           'Authorization': 'OSS ${account.accessKeyId}:$signature',
@@ -166,6 +170,7 @@ class OssService {
     await _dio.put(
       '$_baseUrl/$encodedKey',
       data: file.openRead(),
+      cancelToken: _cancel,
       options: Options(
         headers: {
           ...headers,
@@ -204,6 +209,7 @@ class OssService {
       await _dio.download(
         '$_baseUrl/$encodedKey',
         partial.path,
+        cancelToken: _cancel,
         options: Options(headers: headers),
         onReceiveProgress: onProgress,
       );

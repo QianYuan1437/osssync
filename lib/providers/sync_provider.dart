@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../models/sync_task.dart';
@@ -17,6 +18,8 @@ class SyncProvider extends ChangeNotifier {
   List<SyncLog> _logs = [];
   // 当前正在同步的任务 ID 集合
   final Map<String, SyncEngine> _running = {};
+  final Set<Future<void>> _activeRuns = {};
+  bool _stopping = false;
   // 实时进度消息
   final Map<String, String> _progressMessages = {};
   // 编辑草稿：key 为 taskId（新建用 '__new__'），value 为草稿数据 Map
@@ -142,9 +145,23 @@ class SyncProvider extends ChangeNotifier {
 
   // ─── 同步执行 ─────────────────────────────────────────────────────────────────
 
-  Future<void> runSync(String taskId) async {
-    if (_running.containsKey(taskId)) return;
+  Future<void> runSync(String taskId) {
+    if (_stopping || _running.containsKey(taskId)) return Future.value();
+    final run = _runSync(taskId);
+    _activeRuns.add(run);
+    return run.whenComplete(() => _activeRuns.remove(run));
+  }
 
+  Future<void> stop() async {
+    _stopping = true;
+    _scheduler.cancelAll();
+    for (final engine in _running.values) {
+      engine.cancel();
+    }
+    await Future.wait(_activeRuns.toList());
+  }
+
+  Future<void> _runSync(String taskId) async {
     final taskIdx = _tasks.indexWhere((t) => t.id == taskId);
     if (taskIdx < 0) return;
 
@@ -207,6 +224,7 @@ class SyncProvider extends ChangeNotifier {
   Future<void> runAllEnabledTasks() async {
     final ids = _tasks.where((t) => t.isEnabled).map((t) => t.id).toList();
     for (final id in ids) {
+      if (_stopping) break;
       if (getTaskById(id)?.isEnabled == true) await runSync(id);
     }
   }

@@ -10,6 +10,9 @@ import '../services/auto_start_service.dart';
 import '../services/storage_service.dart';
 import '../utils/app_navigator.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/choice_menu.dart';
+import '../services/window_material.dart';
+import '../providers/theme_provider.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.onManage});
@@ -134,6 +137,10 @@ class AppSettingsScreen extends StatelessWidget {
           child: Card(
               child: Column(
             children: [
+              if (supportsWindowMaterials) ...const [
+                _MaterialSetting(),
+                Divider(height: 1),
+              ],
               const _LanguageSetting(),
               if (defaultTargetPlatform != TargetPlatform.android &&
                   defaultTargetPlatform != TargetPlatform.iOS) ...const [
@@ -149,6 +156,53 @@ class AppSettingsScreen extends StatelessWidget {
             ],
           ))),
     ]);
+  }
+}
+
+class _MaterialSetting extends StatelessWidget {
+  const _MaterialSetting();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.watch<LocaleProvider>().t;
+    final theme = context.watch<ThemeProvider>();
+    return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.blur_on_rounded, size: 18),
+            const SizedBox(width: 12),
+            Expanded(child: Text(t('窗口材质', 'Window material'))),
+            ChoiceMenu<WindowMaterial>(
+              width: 160,
+              label: t('窗口材质', 'Window material'),
+              value: theme.material,
+              onChanged: theme.setMaterial,
+              options: {
+                WindowMaterial.solid: t('纯色', 'Solid'),
+                WindowMaterial.transparent: t('透明', 'Transparent'),
+                WindowMaterial.acrylic: t('亚克力', 'Acrylic'),
+                WindowMaterial.mica: t('云母', 'Mica')
+              },
+            ),
+          ]),
+          if (theme.materialUnavailable)
+            Text(t('当前系统不支持此材质，已使用纯色。',
+                'This material is unavailable. Using a solid background.')),
+          if (theme.translucent)
+            Row(children: [
+              Text(t('背景不透明度', 'Background opacity')),
+              Expanded(
+                  child: Slider(
+                      value: theme.opacity,
+                      min: .35,
+                      max: 1,
+                      divisions: 65,
+                      onChanged: theme.previewOpacity,
+                      onChangeEnd: theme.saveOpacity)),
+              Text('${(theme.opacity * 100).round()}%'),
+            ]),
+        ]));
   }
 }
 
@@ -1017,28 +1071,15 @@ class _WindowSizeSettingState extends State<_WindowSizeSetting> {
           Text(locale.t('窗口大小', 'Window Size'),
               style: theme.textTheme.bodyMedium),
           const Spacer(),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest
-                  .withValues(alpha: 0.3),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: theme.colorScheme.outline.withValues(alpha: 0.2),
-                width: 1,
-              ),
-            ),
-            child: DropdownButton<String>(
-              value: _selectedSize,
-              underline: const SizedBox(),
-              items: _presetSizes.map((size) {
-                return DropdownMenuItem(
-                  value: size['label'] as String,
-                  child: Text(size['label'] as String),
-                );
-              }).toList(),
-              onChanged: _onSizeChanged,
-            ),
+          ChoiceMenu<String>(
+            label: locale.t('窗口大小', 'Window Size'),
+            width: 160,
+            value: _selectedSize ?? '',
+            onChanged: _onSizeChanged,
+            options: {
+              for (final size in _presetSizes)
+                size['label'] as String: size['label'] as String
+            },
           ),
         ],
       ),

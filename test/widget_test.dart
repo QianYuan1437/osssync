@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:osssync/widgets/desktop_title_bar.dart';
+import 'package:osssync/services/window_material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:osssync/app.dart';
 import 'package:osssync/models/sync_task.dart';
@@ -85,6 +88,82 @@ void main() {
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
     expect(find.text('新增账户'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+      'Desktop caption survives navigation and selector menus match their fields',
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = StorageService();
+    await store.init();
+    final appearance = ThemeProvider(store);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('window_manager'),
+        (call) async => call.method == 'isMaximized' ? false : null);
+    messenger.setMockMethodCallHandler(
+        const MethodChannel('com.alexmercerind/flutter_acrylic'),
+        (call) async => null);
+    messenger.setMockMethodCallHandler(const MethodChannel('osssync/window'),
+        (call) async => call.arguments != 'mica');
+    await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => LocaleProvider()),
+          ChangeNotifierProvider.value(value: appearance),
+        ],
+        child: OssSyncApp(
+            home: Builder(
+                builder: (ctx) => Scaffold(
+                        body: TextButton(
+                      onPressed: () => Navigator.of(ctx).push(MaterialPageRoute<
+                              void>(
+                          builder: (_) => Scaffold(
+                              body: Center(
+                                  child: SizedBox(
+                                      width: 240,
+                                      child: DropdownButtonFormField<String>(
+                                        items: const [
+                                          DropdownMenuItem(
+                                              value: 'entry',
+                                              child: Text('A region'))
+                                        ],
+                                        onChanged: (_) {},
+                                      )))))),
+                      child: const Text('Edit'),
+                    ))))));
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopTitleBar), findsOneWidget);
+    final field = find.byType(DropdownButtonFormField<String>);
+    final fieldRect = tester.getRect(field);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    final menu = tester.getRect(find.byType(ListView));
+    expect(menu.left, closeTo(fieldRect.left, 1));
+    expect(menu.width, closeTo(fieldRect.width, 1));
+    await tester.tap(find.text('A region').last);
+    await tester.pumpAndSettle();
+    final anchor = find.byTooltip('外观');
+    final button = tester.getRect(anchor);
+    await tester.tap(anchor);
+    await tester.pumpAndSettle();
+    final option = tester.getRect(find.byType(MenuItemButton).first);
+    expect(option.width, closeTo(button.width, 1));
+    expect(option.left, closeTo(button.left, 1));
+    await tester.tap(find.text('深色模式'));
+    await tester.pumpAndSettle();
+    await appearance.setMaterial(WindowMaterial.transparent);
+    await tester.pumpAndSettle();
+    expect(appearance.translucent, isTrue);
+    await appearance.saveOpacity(.65);
+    final restored = ThemeProvider(store);
+    await restored.init();
+    expect(restored.material, WindowMaterial.transparent);
+    expect(restored.opacity, .65);
+    await appearance.setMaterial(WindowMaterial.mica);
+    await tester.pumpAndSettle();
+    expect(appearance.materialUnavailable, isTrue);
+    expect(appearance.translucent, isFalse);
     expect(tester.takeException(), isNull);
   });
 }

@@ -196,20 +196,20 @@ class _TaskCard extends StatelessWidget {
                   ), style: const TextStyle(fontSize: 12)),
                 ),
                 const SizedBox(width: 4),
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert, size: 18),
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                        value: 'edit', child: Text(context.read<LocaleProvider>().t('编辑任务', 'Edit'))),
-                    PopupMenuItem(
-                        value: 'delete',
-                        child: Text(context.read<LocaleProvider>().t('删除任务', 'Delete'),
-                            style: const TextStyle(color: Colors.red))),
+                MenuAnchor(
+                  style: const MenuStyle(alignment: AlignmentDirectional.bottomEnd),
+                  menuChildren: [
+                    MenuItemButton(onPressed: onEdit,
+                      child: Text(context.watch<LocaleProvider>().t('编辑任务', 'Edit'))),
+                    MenuItemButton(onPressed: onDelete,
+                      child: Text(context.watch<LocaleProvider>().t('删除任务', 'Delete'),
+                        style: TextStyle(color: theme.colorScheme.error))),
                   ],
-                  onSelected: (v) {
-                    if (v == 'edit') onEdit();
-                    if (v == 'delete') onDelete();
-                  },
+                  builder: (context, menu, _) => IconButton(
+                    tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
+                    icon: const Icon(Icons.more_vert, size: 18),
+                    onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+                  ),
                 ),
               ],
             ),

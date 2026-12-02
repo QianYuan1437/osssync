@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +6,7 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 import 'app.dart';
 import 'widgets/main_shell.dart';
+import 'widgets/desktop_title_bar.dart';
 import 'providers/account_provider.dart';
 import 'providers/locale_provider.dart';
 import 'providers/sync_provider.dart';
@@ -26,24 +28,21 @@ void main() async {
     await windowManager.ensureInitialized();
     final windowWidth = storage.getWindowWidth().toDouble();
     final windowHeight = storage.getWindowHeight().toDouble();
-    final startMinimized = storage.getStartMinimized();
     final windowOptions = WindowOptions(
       size: Size(windowWidth, windowHeight),
       minimumSize: const Size(800, 600),
       center: true,
       title: 'OSS Sync',
-      titleBarStyle: TitleBarStyle.normal,
+      titleBarStyle:
+          hasDesktopCaption ? TitleBarStyle.hidden : TitleBarStyle.normal,
     );
-    await windowManager.waitUntilReadyToShow(windowOptions, () async {
-      // 设置窗口图标
-      if (defaultTargetPlatform != TargetPlatform.macOS) {
-        await windowManager.setIcon('assets/icons/cloud.png');
-      }
-      if (!startMinimized) {
-        await windowManager.show();
-        await windowManager.focus();
-      }
-    });
+    await windowManager.waitUntilReadyToShow(windowOptions);
+    if (defaultTargetPlatform != TargetPlatform.macOS) {
+      await windowManager.setIcon(
+          defaultTargetPlatform == TargetPlatform.windows
+              ? 'assets/icons/tray_icon.ico'
+              : 'assets/icons/cloud.png');
+    }
   }
 
   // 初始化 Provider
@@ -75,6 +74,11 @@ void main() async {
           OssSyncApp(home: desktop ? const AppWithTray() : const MainShell()),
     ),
   );
+  if (desktop && !storage.getStartMinimized()) {
+    await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+    await windowManager.show();
+    await windowManager.focus();
+  }
 }
 
 class AppWithTray extends StatefulWidget {
@@ -86,6 +90,8 @@ class AppWithTray extends StatefulWidget {
 
 class _AppWithTrayState extends State<AppWithTray>
     with TrayListener, WindowListener {
+  bool _quitting = false;
+
   @override
   void initState() {
     super.initState();
@@ -131,8 +137,14 @@ class _AppWithTrayState extends State<AppWithTray>
 
   @override
   void onTrayIconMouseDown() {
-    windowManager.show();
-    windowManager.focus();
+    _restore();
+  }
+
+  Future<void> _restore() async {
+    if (_quitting) return;
+    if (await windowManager.isMinimized()) await windowManager.restore();
+    await windowManager.show();
+    await windowManager.focus();
   }
 
   @override
@@ -142,19 +154,33 @@ class _AppWithTrayState extends State<AppWithTray>
 
   @override
   void onTrayMenuItemClick(MenuItem menuItem) {
+    if (_quitting) return;
     switch (menuItem.key) {
       case 'show':
-        windowManager.show();
-        windowManager.focus();
+        _restore();
         break;
       case 'sync_all':
         final syncProvider = context.read<SyncProvider>();
         syncProvider.runAllEnabledTasks();
         break;
       case 'quit':
-        windowManager.destroy();
+        unawaited(_quit());
         break;
     }
+  }
+
+  Future<void> _quit() async {
+    if (_quitting) return;
+    _quitting = true;
+    final sync = context.read<SyncProvider>();
+    try {
+      await Future.wait([trayManager.destroy(), sync.stop()])
+          .timeout(const Duration(milliseconds: 750));
+    } catch (e) {
+      debugPrint('Shutdown cleanup: $e');
+    }
+    await windowManager.setPreventClose(false);
+    await windowManager.close();
   }
 
   // ─── WindowListener ──────────────────────────────────────────────────────────
@@ -170,6 +196,7 @@ class _AppWithTrayState extends State<AppWithTray>
 
   @override
   void onWindowClose() async {
+    if (_quitting) return;
     try {
       final storage = context.read<StorageService>();
       final isActionSet = storage.isCloseActionSet();
@@ -182,7 +209,7 @@ class _AppWithTrayState extends State<AppWithTray>
           return;
         }
         if (result == 'exit') {
-          await windowManager.destroy();
+          await _quit();
         } else {
           // 最小化到托盘
           await windowManager.hide();
@@ -190,7 +217,7 @@ class _AppWithTrayState extends State<AppWithTray>
       } else {
         final action = storage.getCloseAction();
         if (action == 'exit') {
-          await windowManager.destroy();
+          await _quit();
         } else {
           // 最小化到托盘（默认行为）
           await windowManager.hide();

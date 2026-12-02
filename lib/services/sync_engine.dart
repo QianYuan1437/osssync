@@ -19,7 +19,12 @@ class SyncEngine {
   }) createService;
   bool _cancelled = false;
 
-  void cancel() => _cancelled = true;
+  OssService? _service;
+
+  void cancel() {
+    _cancelled = true;
+    _service?.cancel();
+  }
 
   Future<SyncLog> runSync({
     required SyncTask task,
@@ -29,6 +34,7 @@ class SyncEngine {
   }) async {
     final started = DateTime.now();
     final oss = createService(account: account, bucket: bucket);
+    _service = oss;
     final errors = <String>[];
     int uploaded = 0, downloaded = 0, skipped = 0;
     try {
@@ -115,12 +121,14 @@ class SyncEngine {
             downloaded++;
           }
         } catch (e) {
+          if (_cancelled) rethrow;
           errors.add('$key: $e');
         }
       }
     } catch (e) {
       errors.add('同步失败: $e');
     }
+    _service = null;
     final counts = '上传 $uploaded, 下载 $downloaded, 跳过 $skipped';
     return SyncLog(
       id: const Uuid().v4(),

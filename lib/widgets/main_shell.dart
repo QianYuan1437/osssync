@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/locale_provider.dart';
 import '../providers/sync_provider.dart';
-import '../providers/theme_provider.dart';
+import 'desktop_title_bar.dart';
 import '../screens/accounts_screen.dart';
 import '../screens/file_preview_screen.dart';
 import '../screens/home_screen.dart';
@@ -34,7 +34,6 @@ class _MainShellState extends State<MainShell> {
     final t = context.watch<LocaleProvider>().t;
     final colors = Theme.of(context).colorScheme;
     final syncing = context.select<SyncProvider, bool>((s) => s.hasAnySyncing);
-    final appearance = context.watch<ThemeProvider>();
     final pages = [
       HomeScreen(onManage: () => _go(2)),
       const AccountsScreen(),
@@ -71,60 +70,48 @@ class _MainShellState extends State<MainShell> {
             : null,
         body: SafeArea(
             child: Column(children: [
-          Material(
-              color: Theme.of(context).cardTheme.color,
-              child: SizedBox(
-                  height: 52,
-                  child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      child: Row(children: [
-                        if (narrow)
-                          Builder(
-                              builder: (ctx) => IconButton(
-                                    tooltip: MaterialLocalizations.of(ctx)
-                                        .openAppDrawerTooltip,
-                                    icon: const Icon(Icons.menu),
-                                    onPressed: () =>
-                                        Scaffold.of(ctx).openDrawer(),
-                                  )),
-                        DecoratedBox(
-                            decoration: BoxDecoration(
-                                color: colors.primaryContainer,
-                                borderRadius: BorderRadius.circular(10)),
-                            child: Padding(
-                                padding: const EdgeInsets.all(6),
-                                child: Icon(Icons.cloud_sync_rounded,
-                                    size: 22,
-                                    color: colors.onPrimaryContainer))),
-                        const SizedBox(width: 10),
-                        Text('OSS Sync',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w700)),
-                        const Spacer(),
-                        PopupMenuButton<ThemeMode>(
-                          tooltip: t('外观', 'Appearance'),
-                          initialValue: appearance.themeMode,
-                          icon: Icon(switch (appearance.themeMode) {
-                            ThemeMode.system => Icons.brightness_auto_outlined,
-                            ThemeMode.dark => Icons.dark_mode_outlined,
-                            ThemeMode.light => Icons.light_mode_outlined,
-                          }),
-                          onSelected: appearance.setThemeMode,
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                                value: ThemeMode.system,
-                                child: Text(t('跟随系统', 'System'))),
-                            PopupMenuItem(
-                                value: ThemeMode.light,
-                                child: Text(t('浅色模式', 'Light'))),
-                            PopupMenuItem(
-                                value: ThemeMode.dark,
-                                child: Text(t('深色模式', 'Dark'))),
-                          ],
-                        ),
-                      ])))),
+          if (!hasDesktopCaption)
+            Material(
+                color: Theme.of(context).cardTheme.color,
+                child: SizedBox(
+                    height: 52,
+                    child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        child: Row(children: [
+                          if (narrow)
+                            Builder(
+                                builder: (ctx) => IconButton(
+                                      tooltip: MaterialLocalizations.of(ctx)
+                                          .openAppDrawerTooltip,
+                                      icon: const Icon(Icons.menu),
+                                      onPressed: () =>
+                                          Scaffold.of(ctx).openDrawer(),
+                                    )),
+                          DecoratedBox(
+                              decoration: BoxDecoration(
+                                  color: colors.primaryContainer,
+                                  borderRadius: BorderRadius.circular(10)),
+                              child: Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Icon(Icons.cloud_sync_rounded,
+                                      size: 22,
+                                      color: colors.onPrimaryContainer))),
+                          const SizedBox(width: 10),
+                          Text('OSS Sync',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700)),
+                          const Spacer(),
+                          const AppearanceMenu(),
+                        ])))),
+          if (hasDesktopCaption && narrow)
+            Align(
+                alignment: Alignment.centerLeft,
+                child: Builder(
+                    builder: (ctx) => IconButton(
+                        icon: const Icon(Icons.menu),
+                        onPressed: () => Scaffold.of(ctx).openDrawer()))),
           const Divider(height: 1),
           Expanded(
               child: Row(children: [
