@@ -18,26 +18,33 @@ void main() async {
   final storage = StorageService();
   await storage.init();
 
-  // 初始化窗口管理
-  await windowManager.ensureInitialized();
-  final windowWidth = storage.getWindowWidth().toDouble();
-  final windowHeight = storage.getWindowHeight().toDouble();
-  final startMinimized = storage.getStartMinimized();
-  final windowOptions = WindowOptions(
-    size: Size(windowWidth, windowHeight),
-    minimumSize: const Size(800, 600),
-    center: true,
-    title: 'OSS Sync',
-    titleBarStyle: TitleBarStyle.normal,
-  );
-  await windowManager.waitUntilReadyToShow(windowOptions, () async {
-    // 设置窗口图标
-    await windowManager.setIcon('assets/icons/cloud.png');
-    if (!startMinimized) {
-      await windowManager.show();
-      await windowManager.focus();
-    }
-  });
+  final desktop = !kIsWeb &&
+      {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}
+          .contains(defaultTargetPlatform);
+  if (desktop) {
+    // 初始化窗口管理
+    await windowManager.ensureInitialized();
+    final windowWidth = storage.getWindowWidth().toDouble();
+    final windowHeight = storage.getWindowHeight().toDouble();
+    final startMinimized = storage.getStartMinimized();
+    final windowOptions = WindowOptions(
+      size: Size(windowWidth, windowHeight),
+      minimumSize: const Size(800, 600),
+      center: true,
+      title: 'OSS Sync',
+      titleBarStyle: TitleBarStyle.normal,
+    );
+    await windowManager.waitUntilReadyToShow(windowOptions, () async {
+      // 设置窗口图标
+      if (defaultTargetPlatform != TargetPlatform.macOS) {
+        await windowManager.setIcon('assets/icons/cloud.png');
+      }
+      if (!startMinimized) {
+        await windowManager.show();
+        await windowManager.focus();
+      }
+    });
+  }
 
   // 初始化 Provider
   final localeProvider = LocaleProvider();
@@ -64,7 +71,8 @@ void main() async {
         ChangeNotifierProvider.value(value: syncProvider),
         Provider.value(value: storage),
       ],
-      child: const OssSyncApp(home: AppWithTray()),
+      child:
+          OssSyncApp(home: desktop ? const AppWithTray() : const MainShell()),
     ),
   );
 }
@@ -105,7 +113,8 @@ class _AppWithTrayState extends State<AppWithTray>
         MenuItem(key: 'quit', label: locale.t('退出', 'Quit')),
       ]);
       await trayManager.setContextMenu(menu);
-      await trayManager.setToolTip(locale.t('OSS Sync - 阿里云 OSS 同步工具', 'OSS Sync - Aliyun OSS Sync Tool'));
+      await trayManager.setToolTip(locale.t(
+          'OSS Sync - 阿里云 OSS 同步工具', 'OSS Sync - Aliyun OSS Sync Tool'));
     } catch (e) {
       debugPrint('Failed to initialize tray: $e');
     }

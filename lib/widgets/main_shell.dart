@@ -53,83 +53,111 @@ class _MainShellState extends State<MainShell> {
       (Icons.cloud_outlined, t('远程文件', 'Remote')),
       (Icons.tune_rounded, t('设置', 'Settings')),
     ];
+    final narrow = MediaQuery.sizeOf(context).width < 640;
     return Scaffold(
-        body: Column(children: [
-      Material(
-          color: Theme.of(context).cardTheme.color,
-          child: SizedBox(
-              height: 52,
-              child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  child: Row(children: [
-                    DecoratedBox(
-                        decoration: BoxDecoration(
-                            color: colors.primaryContainer,
-                            borderRadius: BorderRadius.circular(10)),
-                        child: Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: Icon(Icons.cloud_sync_rounded,
-                                size: 22, color: colors.onPrimaryContainer))),
-                    const SizedBox(width: 10),
-                    Text('OSS Sync',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700)),
-                    const Spacer(),
-                    PopupMenuButton<ThemeMode>(
-                      tooltip: t('外观', 'Appearance'),
-                      initialValue: appearance.themeMode,
-                      icon: Icon(switch (appearance.themeMode) {
-                        ThemeMode.system => Icons.brightness_auto_outlined,
-                        ThemeMode.dark => Icons.dark_mode_outlined,
-                        ThemeMode.light => Icons.light_mode_outlined,
-                      }),
-                      onSelected: appearance.setThemeMode,
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                            value: ThemeMode.system,
-                            child: Text(t('跟随系统', 'System'))),
-                        PopupMenuItem(
-                            value: ThemeMode.light,
-                            child: Text(t('浅色模式', 'Light'))),
-                        PopupMenuItem(
-                            value: ThemeMode.dark,
-                            child: Text(t('深色模式', 'Dark'))),
-                      ],
-                    ),
-                  ])))),
-      const Divider(height: 1),
-      Expanded(
-          child: Row(children: [
-        SizedBox(
-            width: 92,
-            child: NavigationRail(
-              scrollable: true,
-              minWidth: 92,
-              selectedIndex: _index,
-              onDestinationSelected: _go,
-              labelType: NavigationRailLabelType.all,
-              destinations: [
-                for (final (i, entry) in destinations.indexed)
-                  NavigationRailDestination(
-                    icon: Badge(
-                        isLabelVisible: i == 2 && syncing,
-                        child: Icon(entry.$1, size: 21)),
-                    label: Text(entry.$2),
-                  ),
-              ],
-            )),
-        const VerticalDivider(width: 1),
-        Expanded(
-            child: IndexedStack(index: _index, children: [
-          for (var i = 0; i < pages.length; i++)
-            TickerMode(
-                enabled: i == _index,
-                child:
-                    _visited.contains(i) ? pages[i] : const SizedBox.shrink()),
-        ])),
-      ])),
-    ]));
+        drawer: narrow
+            ? NavigationDrawer(
+                selectedIndex: _index,
+                onDestinationSelected: (index) {
+                  Navigator.pop(context);
+                  _go(index);
+                },
+                children: [
+                  for (final entry in destinations)
+                    NavigationDrawerDestination(
+                        icon: Icon(entry.$1), label: Text(entry.$2)),
+                ],
+              )
+            : null,
+        body: SafeArea(
+            child: Column(children: [
+          Material(
+              color: Theme.of(context).cardTheme.color,
+              child: SizedBox(
+                  height: 52,
+                  child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Row(children: [
+                        if (narrow)
+                          Builder(
+                              builder: (ctx) => IconButton(
+                                    tooltip: MaterialLocalizations.of(ctx)
+                                        .openAppDrawerTooltip,
+                                    icon: const Icon(Icons.menu),
+                                    onPressed: () =>
+                                        Scaffold.of(ctx).openDrawer(),
+                                  )),
+                        DecoratedBox(
+                            decoration: BoxDecoration(
+                                color: colors.primaryContainer,
+                                borderRadius: BorderRadius.circular(10)),
+                            child: Padding(
+                                padding: const EdgeInsets.all(6),
+                                child: Icon(Icons.cloud_sync_rounded,
+                                    size: 22,
+                                    color: colors.onPrimaryContainer))),
+                        const SizedBox(width: 10),
+                        Text('OSS Sync',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700)),
+                        const Spacer(),
+                        PopupMenuButton<ThemeMode>(
+                          tooltip: t('外观', 'Appearance'),
+                          initialValue: appearance.themeMode,
+                          icon: Icon(switch (appearance.themeMode) {
+                            ThemeMode.system => Icons.brightness_auto_outlined,
+                            ThemeMode.dark => Icons.dark_mode_outlined,
+                            ThemeMode.light => Icons.light_mode_outlined,
+                          }),
+                          onSelected: appearance.setThemeMode,
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                                value: ThemeMode.system,
+                                child: Text(t('跟随系统', 'System'))),
+                            PopupMenuItem(
+                                value: ThemeMode.light,
+                                child: Text(t('浅色模式', 'Light'))),
+                            PopupMenuItem(
+                                value: ThemeMode.dark,
+                                child: Text(t('深色模式', 'Dark'))),
+                          ],
+                        ),
+                      ])))),
+          const Divider(height: 1),
+          Expanded(
+              child: Row(children: [
+            if (!narrow)
+              SizedBox(
+                  width: 92,
+                  child: NavigationRail(
+                    scrollable: true,
+                    minWidth: 92,
+                    selectedIndex: _index,
+                    onDestinationSelected: _go,
+                    labelType: NavigationRailLabelType.all,
+                    destinations: [
+                      for (final (i, entry) in destinations.indexed)
+                        NavigationRailDestination(
+                          icon: Badge(
+                              isLabelVisible: i == 2 && syncing,
+                              child: Icon(entry.$1, size: 21)),
+                          label: Text(entry.$2),
+                        ),
+                    ],
+                  )),
+            if (!narrow) const VerticalDivider(width: 1),
+            Expanded(
+                child: IndexedStack(index: _index, children: [
+              for (var i = 0; i < pages.length; i++)
+                TickerMode(
+                    enabled: i == _index,
+                    child: _visited.contains(i)
+                        ? pages[i]
+                        : const SizedBox.shrink()),
+            ])),
+          ])),
+        ])));
   }
 }

@@ -30,11 +30,19 @@ android {
         versionName = flutter.versionName
     }
 
+    val signingFile = System.getenv("OSSSYNC_KEYSTORE")
+    if (signingFile != null) {
+        signingConfigs.create("distribution") {
+            storeFile = file(signingFile)
+            storePassword = System.getenv("OSSSYNC_KEY_PASSWORD")
+            keyAlias = "osssync"
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (signingFile == null) "debug" else "distribution")
         }
     }
 }

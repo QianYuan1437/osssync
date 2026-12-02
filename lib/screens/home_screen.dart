@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../models/sync_task.dart';
@@ -132,16 +133,19 @@ class AppSettingsScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: Card(
               child: Column(
-            children: const [
-              _LanguageSetting(),
-              Divider(height: 1),
-              _CloseActionSetting(),
-              Divider(height: 1),
-              _StartMinimizedSetting(),
-              Divider(height: 1),
-              _AutoStartSetting(),
-              Divider(height: 1),
-              _WindowSizeSetting(),
+            children: [
+              const _LanguageSetting(),
+              if (defaultTargetPlatform != TargetPlatform.android &&
+                  defaultTargetPlatform != TargetPlatform.iOS) ...const [
+                Divider(height: 1),
+                _CloseActionSetting(),
+                Divider(height: 1),
+                _StartMinimizedSetting(),
+                Divider(height: 1),
+                _AutoStartSetting(),
+                Divider(height: 1),
+                _WindowSizeSetting(),
+              ],
             ],
           ))),
     ]);

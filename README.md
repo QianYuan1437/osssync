@@ -1,6 +1,6 @@
 # OSS Sync - 阿里云 OSS 同步工具
 
-一个基于 Flutter 构建的 Windows 桌面应用，用于将本地文件夹与阿里云 OSS 存储桶进行自动定时同步。
+一个面向 Windows、Ubuntu 和 Android 的 Flutter 应用，用于将本地文件夹与阿里云 OSS 存储桶进行自动定时同步。
 
 ## 功能特性
 
@@ -18,7 +18,7 @@
 ### 环境要求
 
 - Flutter SDK 3.44.0（与构建流水线一致）
-- Windows 10/11 (x64)
+- Windows 10/11 x64、Ubuntu 22.04+ amd64 或 Android
 
 ### 安装依赖
 
@@ -38,7 +38,11 @@ flutter run -d windows
 flutter build windows --release
 ```
 
-推送到 `main` 或手动运行 **Windows build** 后，Actions 会按锁文件安装依赖、静态检查、运行回归测试，并提供 Windows x64 便携版 ZIP 和中英文安装程序。安装程序版本直接读取编译后的 EXE。简体中文安装语言文件来自 [Inno Setup 6.7.4](https://github.com/jrsoftware/issrc/blob/is-6_7_4/Files/Languages/Unofficial/ChineseSimplified.isl)。
+[下载最新正式版](https://github.com/QianYuan1437/osssync/releases/latest)。每个新版本提供 Windows 安装程序（EXE）、MSIX、便携 ZIP、Android 通用 APK 和 Ubuntu amd64 DEB。MSIX 使用项目自签名证书，首次安装时按发布说明信任同页的 CER 文件。
+
+推送到 `main` 或在 `main` 上手动运行 **Build and release** 会构建三个平台。所有构建、测试和附件校验成功后，Actions 才公开 Release。版本以 `pubspec.yaml` 为起点，已占用的版本自动递增补丁号。同一提交重跑会复用已有标签。PR 运行构建检查。
+
+简体中文安装语言文件来自 [Inno Setup 6.7.4](https://github.com/jrsoftware/issrc/blob/is-6_7_4/Files/Languages/Unofficial/ChineseSimplified.isl)。
 
 双向同步先比对内容，内容不同时按修改时间选择传输方向。两端时间精确到同一秒且无法确认内容一致时，记录冲突并保留两端文件。文件下载完成后才替换目标文件。
 

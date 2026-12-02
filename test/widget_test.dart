@@ -62,4 +62,29 @@ void main() {
     expect(await store.getThemeMode(), 'system');
     await tester.binding.setSurfaceSize(null);
   });
+  testWidgets('Phone layout opens pages through the navigation drawer',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = StorageService();
+    await store.init();
+    await tester.pumpWidget(MultiProvider(providers: [
+      Provider.value(value: store),
+      ChangeNotifierProvider(create: (_) => LocaleProvider()),
+      ChangeNotifierProvider(create: (_) => AccountProvider(store)),
+      ChangeNotifierProvider(create: (_) => SyncProvider(store)),
+      ChangeNotifierProvider(create: (_) => ThemeProvider(store)),
+    ], child: const OssSyncApp()));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsNothing);
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    expect(find.text('新增账户'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
