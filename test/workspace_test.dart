@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +12,7 @@ import 'package:osssync/providers/locale_provider.dart';
 import 'package:osssync/providers/sync_provider.dart';
 import 'package:osssync/providers/theme_provider.dart';
 import 'package:osssync/services/storage_service.dart';
+import 'package:osssync/services/window_material.dart';
 import 'package:osssync/widgets/desktop_title_bar.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,13 +28,16 @@ Future<AccountProvider> openWorkspace(WidgetTester tester) async {
   final accounts = AccountProvider(store);
   await accounts.addAccount(accounts.createNewAccount(
       name: '演示', accessKeyId: 'test', accessKeySecret: 'test'));
-  await tester.pumpWidget(MultiProvider(providers: [
-    Provider.value(value: store),
-    ChangeNotifierProvider(create: (_) => LocaleProvider()),
-    ChangeNotifierProvider.value(value: accounts),
-    ChangeNotifierProvider(create: (_) => SyncProvider(store)),
-    ChangeNotifierProvider(create: (_) => ThemeProvider(store)),
-  ], child: const OssSyncApp()));
+  await tester.pumpWidget(MultiProvider(
+      providers: [
+        Provider.value(value: store),
+        ChangeNotifierProvider(create: (_) => LocaleProvider()),
+        ChangeNotifierProvider.value(value: accounts),
+        ChangeNotifierProvider(create: (_) => SyncProvider(store)),
+        ChangeNotifierProvider(create: (_) => ThemeProvider(store)),
+      ],
+      child: const RepaintBoundary(
+          key: ValueKey('workspace'), child: OssSyncApp())));
   await tester.pumpAndSettle();
   return accounts;
 }
@@ -45,7 +52,76 @@ Future<void> click(WidgetTester tester, Finder target) async {
 Finder field(String label) => find.byWidgetPredicate(
     (w) => w is TextField && w.decoration?.labelText == label);
 
+Future<void> checkTransition(WidgetTester tester, Finder trigger,
+    {Finder? firstFrame}) async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const ValueKey('workspace')));
+  final rail = tester.getRect(find.byType(NavigationRail));
+  // Sample the empty corner beside the sidebar, clear of moving page content.
+  final sample = Rect.fromLTWH(rail.right + 8, rail.top + 2, 1, 1);
+  Future<int> background() async {
+    final pixel = await tester.runAsync(() async {
+      final layer = boundary.debugLayer! as OffsetLayer;
+      final image = await layer.toImage(sample);
+      try {
+        final data =
+            await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+        return data!.getUint32(0);
+      } finally {
+        image.dispose();
+      }
+    });
+    return pixel!;
+  }
+
+  final initial = await background();
+  await tester.tap(trigger);
+  await tester.pump();
+  // Menu actions can push the route one frame after the menu closes.
+  var checkedForm = false;
+  for (var frame = 0; frame <= 28; frame++) {
+    if (firstFrame != null &&
+        !checkedForm &&
+        find.byType(Form).evaluate().isNotEmpty) {
+      expect(firstFrame, findsOneWidget);
+      checkedForm = true;
+    }
+    expect(await background(), initial, reason: '$trigger at ${frame * 16} ms');
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await tester.pumpAndSettle();
+  expect(await background(), initial);
+  if (firstFrame != null) expect(checkedForm, isTrue);
+}
+
 void main() {
+  testWidgets('Workspace background stays constant throughout page transitions',
+      variant: TargetPlatformVariant(const {
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+        TargetPlatform.android,
+      }), (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('osssync/window'), (call) async => true);
+    await openWorkspace(tester);
+    final appearance =
+        tester.element(find.byType(NavigationRail)).read<ThemeProvider>();
+    await appearance.setThemeMode(ThemeMode.dark);
+    // Simulate a supported translucent window without invoking native plugins.
+    appearance.translucent = supportsWindowMaterials;
+    await appearance.saveOpacity(.65);
+    await tester.pumpAndSettle();
+    expect(appearance.translucent, supportsWindowMaterials);
+    await click(tester, find.text('账户'));
+    await checkTransition(tester, find.text('新增账户'));
+    await checkTransition(tester, find.text('取消'));
+    await checkTransition(tester, find.byTooltip('编辑'));
+    await checkTransition(tester, find.text('取消'));
+    await click(tester, find.byIcon(Icons.sync_rounded).first);
+    await checkTransition(tester, find.text('新建任务'));
+    await checkTransition(tester, find.text('取消'));
+  });
+
   testWidgets(
       'A narrow editor keeps the drawer and system back closes it first',
       (tester) async {
@@ -90,7 +166,8 @@ void main() {
     await click(tester, find.text('保存'));
     expect(accounts.bucketConfigs.single.region, 'cn-shanghai');
     expect(accounts.bucketConfigs.single.endpoint, custom);
-    await click(tester, find.byTooltip('编辑'));
+    await checkTransition(tester, find.byTooltip('编辑'),
+        firstFrame: field('Endpoint'));
     expect(
         tester.widget<TextField>(field('Endpoint')).controller!.text, custom);
     await click(tester, find.text('添加存储桶'));
@@ -164,17 +241,18 @@ void main() {
     await tester.pumpAndSettle();
     await click(tester, find.text('管理任务'));
     await click(tester, find.byIcon(Icons.more_vert));
-    await click(tester, find.text('编辑任务'));
+    await checkTransition(tester, find.text('编辑任务'),
+        firstFrame: find.text('测试 (example)'));
     expect(find.text('编辑同步任务'), findsOneWidget);
     expect(tester.getRect(rail), bounds);
     await click(tester, find.text('保存'));
     expect(find.text('新建任务'), findsOneWidget);
     expect(sync.getDraft(sync.tasks.single.id), isNull);
     await click(tester, find.text('远程文件'));
-    await click(tester, find.text('测试任务'));
+    await checkTransition(tester, find.text('测试任务'));
     expect(tester.getRect(rail), bounds);
     expect(tester.widget<NavigationRail>(rail).selectedIndex, 5);
-    await click(tester, find.byTooltip('返回'));
+    await checkTransition(tester, find.byTooltip('返回'));
     expect(find.text('测试任务'), findsOneWidget);
     await click(tester, find.text('测试任务'));
     await click(tester, find.byIcon(Icons.sync_rounded).first);

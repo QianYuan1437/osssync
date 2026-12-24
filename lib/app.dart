@@ -11,6 +11,14 @@ class OssSyncApp extends StatelessWidget {
   const OssSyncApp({super.key, this.home = const MainShell()});
   final Widget home;
 
+  static final _transitions = PageTransitionsTheme(builders: {
+    ...const PageTransitionsTheme().builders,
+    TargetPlatform.windows: const _WorkspaceTransitions(),
+    TargetPlatform.linux: const _WorkspaceTransitions(),
+    TargetPlatform.android: const PredictiveBackPageTransitionsBuilder(
+        fallbackColor: Colors.transparent),
+  });
+
   @override
   Widget build(BuildContext context) {
     final appearance = context.watch<ThemeProvider>();
@@ -54,6 +62,7 @@ class OssSyncApp extends StatelessWidget {
         side: BorderSide(color: outline));
     return ThemeData(
       colorScheme: colors,
+      pageTransitionsTheme: _transitions,
       visualDensity: VisualDensity.compact,
       fontFamilyFallback: const [
         'Microsoft YaHei UI',
@@ -89,4 +98,23 @@ class OssSyncApp extends StatelessWidget {
       popupMenuTheme: PopupMenuThemeData(color: surface, shape: controls),
     );
   }
+}
+
+// Desktop pages share the shell's background. The default zoom transition
+// paints an extra surface over it, changing both its color and opacity.
+class _WorkspaceTransitions extends PageTransitionsBuilder {
+  const _WorkspaceTransitions();
+
+  @override
+  Duration get transitionDuration => Duration.zero;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) =>
+      child;
 }

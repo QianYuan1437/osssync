@@ -31,11 +31,7 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadExisting());
-  }
-
-  void _loadExisting() {
-    if (!mounted || widget.accountId == null) return;
+    if (widget.accountId == null) return;
     final provider = context.read<AccountProvider>();
     final account = provider.getAccountById(widget.accountId!);
     if (account == null) return;
@@ -45,9 +41,7 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
     _akSecretCtrl.text = account.accessKeySecret;
 
     final buckets = provider.getBucketConfigsByAccount(account.id);
-    setState(() {
-      _buckets.addAll(buckets.map((b) => _BucketFormData.fromModel(b)));
-    });
+    _buckets.addAll(buckets.map(_BucketFormData.fromModel));
   }
 
   @override

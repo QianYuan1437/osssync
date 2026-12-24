@@ -50,43 +50,26 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadState());
-  }
-
-  /// 优先从草稿恢复，草稿不存在时从已有任务加载
-  void _loadState() {
-    if (!mounted) return;
+    // Populate the first frame from the draft or saved task.
     final provider = context.read<SyncProvider>();
     final draft = provider.getDraft(widget.taskId);
+    final taskId = widget.taskId;
+    final task = taskId == null ? null : provider.getTaskById(taskId);
+    _existingTask = task;
 
     if (draft != null) {
-      // 从草稿恢复
-      setState(() {
-        _nameCtrl.text = draft['name'] as String? ?? '';
-        _localPathCtrl.text = draft['localPath'] as String? ?? '';
-        _remotePathCtrl.text = draft['remotePath'] as String? ?? '';
-        _selectedAccountId = draft['accountId'] as String?;
-        _selectedBucketConfigId = draft['bucketConfigId'] as String?;
-        _syncDirection = SyncDirection.values.firstWhere(
-          (d) => d.name == (draft['syncDirection'] as String?),
-          orElse: () => SyncDirection.upload,
-        );
-        _intervalMinutes = draft['intervalMinutes'] as int? ?? 30;
-        _isEnabled = draft['isEnabled'] as bool? ?? true;
-      });
-      // 如果是编辑模式，还需要加载原始任务引用
-      if (widget.taskId != null) {
-        _existingTask = provider.getTaskById(widget.taskId!);
-      }
-      return;
-    }
-
-    // 无草稿时从已有任务加载
-    if (widget.taskId == null) return;
-    final task = provider.getTaskById(widget.taskId!);
-    if (task == null) return;
-    _existingTask = task;
-    setState(() {
+      _nameCtrl.text = draft['name'] as String? ?? '';
+      _localPathCtrl.text = draft['localPath'] as String? ?? '';
+      _remotePathCtrl.text = draft['remotePath'] as String? ?? '';
+      _selectedAccountId = draft['accountId'] as String?;
+      _selectedBucketConfigId = draft['bucketConfigId'] as String?;
+      _syncDirection = SyncDirection.values.firstWhere(
+        (d) => d.name == (draft['syncDirection'] as String?),
+        orElse: () => SyncDirection.upload,
+      );
+      _intervalMinutes = draft['intervalMinutes'] as int? ?? 30;
+      _isEnabled = draft['isEnabled'] as bool? ?? true;
+    } else if (task != null) {
       _nameCtrl.text = task.name;
       _localPathCtrl.text = task.localPath;
       _remotePathCtrl.text = task.remotePath;
@@ -95,7 +78,7 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
       _syncDirection = task.syncDirection;
       _intervalMinutes = task.intervalMinutes;
       _isEnabled = task.isEnabled;
-    });
+    }
   }
 
   /// 将当前编辑内容保存为草稿
