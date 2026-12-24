@@ -28,6 +28,7 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
   int _intervalMinutes = 30;
   bool _isEnabled = true;
   bool _isSaving = false;
+  bool _keepDraft = true;
 
   SyncTask? _existingTask;
 
@@ -54,6 +55,7 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
 
   /// 优先从草稿恢复，草稿不存在时从已有任务加载
   void _loadState() {
+    if (!mounted) return;
     final provider = context.read<SyncProvider>();
     final draft = provider.getDraft(widget.taskId);
 
@@ -98,6 +100,11 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
 
   /// 将当前编辑内容保存为草稿
   void _saveDraft() {
+    if (_nameCtrl.text.isEmpty &&
+        _localPathCtrl.text.isEmpty &&
+        _selectedAccountId == null) {
+      return;
+    }
     final provider = context.read<SyncProvider>();
     provider.saveDraft(widget.taskId, {
       'name': _nameCtrl.text,
@@ -111,14 +118,14 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
     });
   }
 
+  void _finishEditing() {
+    _keepDraft = false;
+    context.read<SyncProvider>().clearDraft(widget.taskId);
+    if (ModalRoute.of(context)!.isCurrent) Navigator.pop(context);
+  }
+
   @override
   void dispose() {
-    // 页面销毁时自动保存草稿（仅当有内容时）
-    if (_nameCtrl.text.isNotEmpty ||
-        _localPathCtrl.text.isNotEmpty ||
-        _selectedAccountId != null) {
-      _saveDraft();
-    }
     _nameCtrl.dispose();
     _localPathCtrl.dispose();
     _remotePathCtrl.dispose();
@@ -185,9 +192,7 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
         );
         await provider.updateTask(updated);
       }
-      // 保存成功后清除草稿
-      provider.clearDraft(widget.taskId);
-      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (mounted) _finishEditing();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -204,10 +209,16 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
     final isEdit = widget.taskId != null;
     final accountProvider = context.watch<AccountProvider>();
     final accounts = accountProvider.accounts;
-    // 明确类型为 List<BucketConfig>，避免 DropdownButtonFormField 类型推断失败
-    final List<BucketConfig> buckets = _selectedAccountId != null
-        ? accountProvider.getBucketConfigsByAccount(_selectedAccountId!)
+    // Another tab may have removed the selected account or bucket.
+    final accountId = accounts.any((a) => a.id == _selectedAccountId)
+        ? _selectedAccountId
+        : null;
+    final List<BucketConfig> buckets = accountId != null
+        ? accountProvider.getBucketConfigsByAccount(accountId)
         : const [];
+    final bucketId = buckets.any((b) => b.id == _selectedBucketConfigId)
+        ? _selectedBucketConfigId
+        : null;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -218,11 +229,7 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
             title: context.read<LocaleProvider>().t(isEdit ? '编辑同步任务' : '新建同步任务', isEdit ? 'Edit Sync Task' : 'New Sync Task'),
             actions: [
               TextButton(
-                onPressed: () {
-                  // 取消时清除草稿
-                  context.read<SyncProvider>().clearDraft(widget.taskId);
-                  Navigator.of(context, rootNavigator: true).pop();
-                },
+                onPressed: _isSaving ? null : _finishEditing,
                 child: Text(context.read<LocaleProvider>().t('取消', 'Cancel')),
               ),
               const SizedBox(width: 8),
@@ -243,6 +250,9 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
               child: Form(
                 key: _formKey,
+                onPopInvokedWithResult: (didPop, _) {
+                  if (didPop && _keepDraft && !_isSaving) _saveDraft();
+                },
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -280,7 +290,7 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
                       children: [
                         // 账户选择
                         DropdownButtonFormField<String>(
-                          initialValue: _selectedAccountId,
+                          initialValue: accountId,
                           decoration: InputDecoration(
                             labelText: context.read<LocaleProvider>().t('选择账户', 'Select Account'),
                             prefixIcon: const Icon(Icons.person_outline),
@@ -304,7 +314,7 @@ class _SyncTaskEditScreenState extends State<SyncTaskEditScreen> {
                         const SizedBox(height: 12),
                         // 存储桶选择
                         DropdownButtonFormField<String>(
-                          initialValue: _selectedBucketConfigId,
+                          initialValue: bucketId,
                           decoration: InputDecoration(
                             labelText: context.read<LocaleProvider>().t('选择存储桶', 'Select Bucket'),
                             prefixIcon: const Icon(Icons.storage_outlined),

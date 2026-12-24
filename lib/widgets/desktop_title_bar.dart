@@ -18,32 +18,32 @@ class DesktopTitleBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-        color: theme.scaffoldBackgroundColor,
-        child: SizedBox(
-            height: 38,
+    return SizedBox(
+        height: 38,
+        child: Row(children: [
+          Expanded(
+              child: DragToMoveArea(
+                  child: Padding(
+            padding: const EdgeInsets.only(left: 18),
             child: Row(children: [
-              Expanded(
-                  child: DragToMoveArea(
-                      child: Padding(
-                padding: const EdgeInsets.only(left: 18),
-                child: Row(children: [
-                  Icon(Icons.cloud_sync_rounded,
-                      color: theme.colorScheme.primary, size: 23),
-                  const SizedBox(width: 8),
-                  const Text('OSS Sync',
-                      style:
-                          TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                ]),
-              ))),
-              const AppearanceMenu(),
-              const SizedBox(width: 10),
-              SizedBox(
-                  width: 138,
-                  child: WindowCaption(
-                      brightness: theme.brightness,
-                      backgroundColor: Colors.transparent)),
-            ])));
+              Icon(Icons.cloud_sync_rounded,
+                  color: theme.colorScheme.primary, size: 23),
+              const SizedBox(width: 8),
+              Text('OSS Sync',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                      color: theme.colorScheme.onSurface,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700)),
+            ]),
+          ))),
+          const AppearanceMenu(),
+          const SizedBox(width: 10),
+          SizedBox(
+              width: 138,
+              child: WindowCaption(
+                  brightness: theme.brightness,
+                  backgroundColor: Colors.transparent)),
+        ]));
   }
 }
 

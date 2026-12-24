@@ -20,12 +20,17 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _index = 0;
-  final _visited = {0};
+  bool _drawerOpen = false;
+  final _navigators = {0: GlobalKey<NavigatorState>()};
 
   void _go(int index) {
+    if (index == _index) {
+      _navigators[index]?.currentState?.popUntil((route) => route.isFirst);
+      return;
+    }
     setState(() {
       _index = index;
-      _visited.add(index);
+      _navigators.putIfAbsent(index, () => GlobalKey<NavigatorState>());
     });
   }
 
@@ -54,6 +59,8 @@ class _MainShellState extends State<MainShell> {
     ];
     final narrow = MediaQuery.sizeOf(context).width < 640;
     return Scaffold(
+        backgroundColor: hasDesktopCaption ? Colors.transparent : null,
+        onDrawerChanged: (open) => setState(() => _drawerOpen = open),
         drawer: narrow
             ? NavigationDrawer(
                 selectedIndex: _index,
@@ -72,7 +79,7 @@ class _MainShellState extends State<MainShell> {
             child: Column(children: [
           if (!hasDesktopCaption)
             Material(
-                color: Theme.of(context).cardTheme.color,
+                type: MaterialType.transparency,
                 child: SizedBox(
                     height: 52,
                     child: Padding(
@@ -138,13 +145,29 @@ class _MainShellState extends State<MainShell> {
             Expanded(
                 child: IndexedStack(index: _index, children: [
               for (var i = 0; i < pages.length; i++)
-                TickerMode(
-                    enabled: i == _index,
-                    child: _visited.contains(i)
-                        ? pages[i]
-                        : const SizedBox.shrink()),
+                TickerMode(enabled: i == _index, child: _section(i, pages[i])),
             ])),
           ])),
         ])));
+  }
+
+  Widget _section(int index, Widget page) {
+    final key = _navigators[index];
+    if (key == null) return const SizedBox.shrink();
+    // Keep unfinished forms in their own tab. Only the visible navigator
+    // should handle system back, even when several tabs have open editors.
+    return NavigatorPopHandler<Object?>(
+      enabled: index == _index && !_drawerOpen,
+      onPopWithResult: (_) {
+        if (index == _index && !_drawerOpen) key.currentState?.maybePop();
+      },
+      child: Navigator(
+        key: key,
+        onGenerateRoute: (settings) => MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => page,
+        ),
+      ),
+    );
   }
 }

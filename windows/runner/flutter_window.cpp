@@ -32,6 +32,16 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), "osssync/window",
       &flutter::StandardMethodCodec::GetInstance());
   window_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "setDarkFrame") {
+      const auto* dark = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+      if (!dark) {
+        result->Error("invalid_argument", "Expected a boolean");
+        return;
+      }
+      SetDarkFrame(*dark);
+      result->Success();
+      return;
+    }
     if (call.method_name() != "prepareMaterial") {
       result->NotImplemented();
       return;

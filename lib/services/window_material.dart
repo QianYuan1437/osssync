@@ -18,17 +18,18 @@ class WindowMaterialController {
     final request = (material, brightness);
     if (!supportsWindowMaterials || request == _latest) return;
     _latest = request;
-    if (material == WindowMaterial.solid && _init == null) return;
     _pending = _pending.then((_) async {
       if (_latest != request) return;
       try {
+        final dark = brightness == Brightness.dark;
+        await _channel.invokeMethod<void>('setDarkFrame', dark);
+        if (material == WindowMaterial.solid && _init == null) return;
         _init ??= acrylic.Window.initialize();
         await _init;
         final supported = await _channel.invokeMethod<bool>(
                 'prepareMaterial', material.name) ??
             false;
         final effective = supported ? material : WindowMaterial.solid;
-        final dark = brightness == Brightness.dark;
         final tint = dark ? const Color(0xff17171c) : const Color(0xfff8f7f5);
         await acrylic.Window.setEffect(
           effect: switch (effective) {

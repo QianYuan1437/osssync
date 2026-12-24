@@ -478,6 +478,21 @@ class _RemoteBrowserScreenState extends State<RemoteBrowserScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final locale = context.watch<LocaleProvider>();
+    // The account editor can change credentials or endpoints in another tab.
+    final accounts = context.watch<AccountProvider>();
+    if (_account == null || _bucketConfig == null ||
+        accounts.getAccountById(widget.accountId) != _account ||
+        accounts.getBucketConfigById(widget.bucketConfigId) != _bucketConfig) {
+      return EmptyState(
+        icon: Icons.cloud_off,
+        message: locale.t('账户或存储桶配置已更改，请返回后重新打开。',
+            'The account or bucket changed. Go back and reopen it.'),
+        action: TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(locale.t('返回', 'Back')),
+        ),
+      );
+    }
     final bucketName = _bucketConfig?.bucketName ?? '';
 
     return KeyboardListener(
@@ -560,18 +575,20 @@ class _RemoteBrowserScreenState extends State<RemoteBrowserScreen> {
                     children: [
                       Icon(Icons.cloud, color: theme.colorScheme.primary),
                       const SizedBox(width: 8),
-                      Text(
-                        bucketName,
-                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                      Flexible(
+                        child: Text(bucketName,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
                       ),
                       const SizedBox(width: 16),
                       Icon(Icons.folder, color: theme.colorScheme.secondary, size: 18),
                       const SizedBox(width: 4),
-                      Text(
-                        _currentPath,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
+                      Flexible(
+                        child: Text(_currentPath,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            )),
                       ),
                     ],
                   ),
@@ -710,13 +727,18 @@ class _RemoteBrowserScreenState extends State<RemoteBrowserScreen> {
     }
 
     if (_error != null && _allObjects.isEmpty) {
-      return EmptyState(
-        icon: Icons.error_outline,
-        message: _error!,
-        action: TextButton.icon(
-          onPressed: _loadObjects,
-          icon: const Icon(Icons.refresh),
-          label: Text(locale.t('重试', 'Retry')),
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: EmptyState(
+            icon: Icons.error_outline,
+            message: _error!,
+            action: TextButton.icon(
+              onPressed: _loadObjects,
+              icon: const Icon(Icons.refresh),
+              label: Text(locale.t('重试', 'Retry')),
+            ),
+          ),
         ),
       );
     }

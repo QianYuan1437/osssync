@@ -24,10 +24,14 @@ class OssSyncApp extends StatelessWidget {
       builder: (context, navigator) {
         if (!hasDesktopCaption) return navigator!;
         appearance.applyMaterial(Theme.of(context).brightness);
-        final content = Column(children: [
-          const DesktopTitleBar(),
-          Expanded(child: navigator!),
-        ]);
+        // Paint one surface for the whole window, including translucent modes.
+        final content = Material(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          child: Column(children: [
+            const DesktopTitleBar(),
+            Expanded(child: navigator!),
+          ]),
+        );
         return Overlay.wrap(
             child: defaultTargetPlatform == TargetPlatform.linux
                 ? DragToResizeArea(resizeEdgeSize: 4, child: content)

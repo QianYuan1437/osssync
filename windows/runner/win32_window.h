@@ -71,6 +71,9 @@ class Win32Window {
   // Called when Destroy is called.
   virtual void OnDestroy();
 
+  // Flutter resolves the user's preference, including system mode.
+  void SetDarkFrame(bool dark);
+
  private:
   friend class WindowClassRegistrar;
 
@@ -87,8 +90,7 @@ class Win32Window {
   // Retrieves a class instance pointer for |window|
   static Win32Window* GetThisFromHandle(HWND const window) noexcept;
 
-  // Update the window frame's theme to match the system theme.
-  static void UpdateTheme(HWND const window);
+  bool dark_frame_ = false;
 
   bool quit_on_close_ = false;
 

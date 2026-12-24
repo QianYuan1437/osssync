@@ -35,7 +35,7 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
   }
 
   void _loadExisting() {
-    if (widget.accountId == null) return;
+    if (!mounted || widget.accountId == null) return;
     final provider = context.read<AccountProvider>();
     final account = provider.getAccountById(widget.accountId!);
     if (account == null) return;
@@ -55,6 +55,9 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
     _nameCtrl.dispose();
     _akIdCtrl.dispose();
     _akSecretCtrl.dispose();
+    for (final bucket in _buckets) {
+      bucket.dispose();
+    }
     super.dispose();
   }
 
@@ -136,7 +139,7 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
         }
       }
 
-      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (mounted && ModalRoute.of(context)!.isCurrent) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -217,8 +220,7 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
             title: context.read<LocaleProvider>().t(isEdit ? '编辑账户' : '新增账户', isEdit ? 'Edit Account' : 'New Account'),
             actions: [
               TextButton(
-                onPressed: () =>
-                    Navigator.of(context, rootNavigator: true).pop(),
+                onPressed: _isSaving ? null : () => Navigator.pop(context),
                 child: Text(context.read<LocaleProvider>().t('取消', 'Cancel')),
               ),
               const SizedBox(width: 8),
@@ -324,10 +326,13 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
                       final idx = entry.key;
                       final b = entry.value;
                       return _BucketConfigCard(
+                        key: ObjectKey(b),
                         data: b,
                         index: idx,
-                        onRemove: () =>
-                            setState(() => _buckets.removeAt(idx)),
+                        onRemove: () {
+                          setState(() => _buckets.removeAt(idx));
+                          b.dispose();
+                        },
                         onTest: () => _testConnection(idx),
                       );
                     }),
@@ -365,8 +370,18 @@ class _BucketFormData {
   final String? existingId;
   final nameCtrl = TextEditingController();
   final bucketNameCtrl = TextEditingController();
-  String selectedRegion = 'cn-hangzhou';
-  String selectedEndpoint = 'oss-cn-hangzhou.aliyuncs.com';
+  String selectedRegion = kAliyunRegions.first['region']!;
+  final endpointCtrl =
+      TextEditingController(text: kAliyunRegions.first['endpoint']);
+  String get selectedEndpoint => endpointCtrl.text.trim();
+
+  // OssService adds the scheme and bucket name to this host.
+  static final _hostLabel = RegExp(
+      r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$', caseSensitive: false);
+  bool get hasValidEndpoint =>
+      selectedEndpoint.length <= 253 &&
+      selectedEndpoint.contains('.') &&
+      selectedEndpoint.split('.').every(_hostLabel.hasMatch);
   bool isTesting = false;
 
   _BucketFormData({this.existingId});
@@ -376,17 +391,19 @@ class _BucketFormData {
     data.nameCtrl.text = config.name;
     data.bucketNameCtrl.text = config.bucketName;
     data.selectedRegion = config.region;
-    data.selectedEndpoint = config.endpoint;
+    data.endpointCtrl.text = config.endpoint;
     return data;
   }
 
   bool get isValid =>
       nameCtrl.text.trim().isNotEmpty &&
-      bucketNameCtrl.text.trim().isNotEmpty;
+      bucketNameCtrl.text.trim().isNotEmpty &&
+      hasValidEndpoint;
 
   void dispose() {
     nameCtrl.dispose();
     bucketNameCtrl.dispose();
+    endpointCtrl.dispose();
   }
 }
 
@@ -397,6 +414,7 @@ class _BucketConfigCard extends StatefulWidget {
   final VoidCallback onTest;
 
   const _BucketConfigCard({
+    super.key,
     required this.data,
     required this.index,
     required this.onRemove,
@@ -436,6 +454,9 @@ class _BucketConfigCardState extends State<_BucketConfigCard> {
             const SizedBox(height: 8),
             TextFormField(
               controller: d.nameCtrl,
+              validator: (v) => v == null || v.trim().isEmpty
+                  ? context.read<LocaleProvider>().t('请输入配置名称', 'Enter a config name')
+                  : null,
               decoration: InputDecoration(
                 labelText: context.read<LocaleProvider>().t('配置名称', 'Config Name'),
                 hintText: context.read<LocaleProvider>().t('如：生产环境图片桶', 'e.g., Production Image Bucket'),
@@ -445,6 +466,9 @@ class _BucketConfigCardState extends State<_BucketConfigCard> {
             const SizedBox(height: 12),
             TextFormField(
               controller: d.bucketNameCtrl,
+              validator: (v) => v == null || v.trim().isEmpty
+                  ? context.read<LocaleProvider>().t('请输入 Bucket 名称', 'Enter a bucket name')
+                  : null,
               decoration: InputDecoration(
                 labelText: context.read<LocaleProvider>().t('Bucket 名称', 'Bucket Name'),
                 hintText: context.read<LocaleProvider>().t('如：my-bucket', 'e.g., my-bucket'),
@@ -474,18 +498,25 @@ class _BucketConfigCardState extends State<_BucketConfigCard> {
                     kAliyunRegions.firstWhere((r) => r['region'] == v);
                 setState(() {
                   d.selectedRegion = v;
-                  d.selectedEndpoint = region['endpoint']!;
+                  d.endpointCtrl.text = region['endpoint']!;
                 });
               },
             ),
             const SizedBox(height: 12),
-            // Endpoint 显示
             TextFormField(
-              initialValue: d.selectedEndpoint,
-              readOnly: true,
-              decoration: const InputDecoration(
+              controller: d.endpointCtrl,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              validator: (_) => d.hasValidEndpoint
+                  ? null
+                  : context.read<LocaleProvider>().t(
+                      '请填写有效域名，不含协议或路径', 'Enter a host without scheme or path'),
+              decoration: InputDecoration(
                 labelText: 'Endpoint',
-                prefixIcon: Icon(Icons.link_outlined),
+                helperText: context.watch<LocaleProvider>().t(
+                    '切换地域会重置为默认域名，可手动修改', 'Changing region resets this editable host'),
+                prefixIcon: const Icon(Icons.link_outlined),
               ),
             ),
             const SizedBox(height: 12),
